@@ -85,7 +85,12 @@ If something goes wrong, check the activity log and `lcsc_parts_errors.log` in t
 
 ## Support
 
-This plugin is free. If it saves you time, you can [support its development](https://github.com/sponsors/elVucko). Thank you!
+If this plugin saves you time, you can support its development:
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-Support-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/elVucko)
+[![PayPal](https://img.shields.io/badge/PayPal-Donate-0070ba?logo=paypal&logoColor=white)](https://paypal.me/elvuckoo)
+
+Thank you for supporting the project!
 
 ## License
 
