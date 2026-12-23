@@ -83,6 +83,10 @@ For project destinations, the plugin also updates `sym-lib-table` and `fp-lib-ta
 
 If something goes wrong, check the activity log and `lcsc_parts_errors.log` in the system temporary folder (`%TEMP%` on Windows). Please [open an issue](https://github.com/elVucko/KiCad-LCSC-Parts-Download/issues) with your KiCad version, operating system, the LCSC ID and the relevant log lines.
 
+## Support
+
+This plugin is free. If it saves you time, you can [support its development](https://github.com/sponsors/elVucko). Thank you!
+
 ## License
 
 Distributed under the MIT License. See [`LICENSE`](LICENSE).
