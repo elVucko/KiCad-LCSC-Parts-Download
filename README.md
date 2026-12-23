@@ -9,6 +9,16 @@ LCSC is a KiCad IPC plugin that downloads EasyEDA parts from LCSC and saves thei
 
 Tested on Windows x64. macOS and Linux have not been verified yet.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/main-window.png" alt="LCSC plugin main window" width="520">
+</p>
+
+| Symbol preview | Footprint preview |
+|---|---|
+| <img src="docs/images/preview-symbol.png" alt="Symbol preview of an ESP32-S3" width="420"> | <img src="docs/images/preview-footprint.png" alt="Footprint preview of a QFN-56 package" width="420"> |
+
 ## Features
 
 - Preview the 2D symbol and footprint of the first entered LCSC ID before downloading. Scroll to zoom, drag to pan, and double-click (or select **Fit view**) to fit the drawing. Multi-unit symbols have one tab per unit. The preview uses a temporary folder and does not change your libraries, project tables, or settings.
