@@ -37,9 +37,9 @@
           "kicad_version": "11.0",
           "runtime": "ipc",
           "download_url": "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/releases/lcsc-parts.zip",
-          "download_sha256": "42612258317b223f3f52e47073b9844a5f07155fc2f958c716710a7d17219e81",
-          "download_size": 92439,
-          "install_size": 161554
+          "download_sha256": "1d7271fa833ad3df6ed6896c18a1999b59da8ca527f9c20b4ab7471ecce2fba3",
+          "download_size": 92661,
+          "install_size": 161843
         }
       ]
     }

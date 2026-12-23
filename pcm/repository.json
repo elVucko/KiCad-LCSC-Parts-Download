@@ -9,9 +9,9 @@
   },
   "packages": {
     "url": "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/packages.json",
-    "sha256": "031719a74c3f5e69f437ed4d53f09cd389aabb61f4098f20b9721b09bada19d3",
-    "update_timestamp": 1797991439,
-    "update_time_utc": "2026-12-23 02:03:59"
+    "sha256": "a9d667cd1fa5b7d4dc936b744cea09f9eeb100ff061e6f5b642aeb2cd3c0973f",
+    "update_timestamp": 1797991940,
+    "update_time_utc": "2026-12-23 02:12:20"
   },
   "schema_version": 2
 }
