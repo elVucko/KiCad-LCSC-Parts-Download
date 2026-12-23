@@ -202,6 +202,11 @@ def query_board_context(kicad: Any) -> BoardContext:
     except Exception as exc:  # ApiError, ConnectionError, ...
         # No PCB is open: the action may come from the Schematic Editor.
         context = _query_schematic_context(kicad)
+        if context is None or context.project_dir is None:
+            # KiCad 10 cannot report the open schematic over the API.
+            env_dir = _project_dir_from_environment()
+            if env_dir is not None:
+                context = BoardContext(project_dir=env_dir, from_schematic=True)
         return context or BoardContext(error=str(exc) or type(exc).__name__)
 
     project_dir: Path | None = None
@@ -211,6 +216,8 @@ def query_board_context(kicad: Any) -> BoardContext:
             project_dir = Path(project_path)
     except Exception as exc:
         _log.debug("Could not query project path: %s", exc)
+    if project_dir is None:
+        project_dir = _project_dir_from_environment()
 
     board_name = ""
     try:
@@ -234,6 +241,18 @@ def query_board_context(kicad: Any) -> BoardContext:
         board_path = None
 
     return BoardContext(board_path=board_path, project_dir=project_dir, error=None)
+
+
+def _project_dir_from_environment() -> Path | None:
+    """The project folder from KIPRJMOD, inherited from the KiCad process."""
+    value = os.environ.get("KIPRJMOD", "").strip()
+    if not value:
+        return None
+    path = Path(value)
+    try:
+        return path if path.is_absolute() and any(path.glob("*.kicad_pro")) else None
+    except OSError:
+        return None
 
 
 def _query_schematic_context(kicad: Any) -> BoardContext | None:

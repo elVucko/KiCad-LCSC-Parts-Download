@@ -4,7 +4,7 @@ LCSC is a KiCad IPC plugin that downloads EasyEDA parts from LCSC and saves thei
 
 | KiCad version | PCB Editor | Schematic Editor |
 |---|---|---|
-| 10 | Yes | Yes |
+| 10 | Yes | Unofficial |
 | 11 | Yes | Yes |
 
 Tested on Windows x64. macOS and Linux have not been verified yet.
@@ -57,7 +57,7 @@ See the [KiCad IPC add-on documentation](https://dev-docs.kicad.org/en/apis-and-
 
 ## Usage
 
-1. Open the LCSC action from the PCB Editor or the Schematic Editor.
+1. Open the LCSC action from the PCB Editor or the Schematic Editor (unofficial on KiCad 10, see Known issues).
 2. Enter one or more LCSC IDs, such as `C2040` or `C2040, C25804`.
 3. Choose the project folder or a custom destination. A custom destination must be an absolute path.
 4. Project-relative 3D model links are enabled by default. Optionally allow replacing existing symbols, footprints, and 3D models; this choice is not remembered.
@@ -74,6 +74,10 @@ The selected destination contains the EasyEDA symbol library, footprint library,
 - `easyeda.3dshapes/`
 
 For project destinations, the plugin also updates `sym-lib-table` and `fp-lib-table` in the project folder. The part index is stored as `lcsc_index.json` in the selected destination.
+
+## Known issues
+
+**KiCad 10:** the plugin button may stop responding in the PCB Editor after the Schematic Editor has been opened, or vice versa (KiCad issue #23802). Close KiCad completely and open the project again to restore it. KiCad 10 officially supports IPC plugins in the PCB Editor only.
 
 ## Troubleshooting
 

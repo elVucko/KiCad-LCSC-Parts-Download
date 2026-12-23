@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PCM_DIR = ROOT / "pcm"
 PACKAGE_ID = "com.vucko.lcsc-parts"
 PACKAGE_NAME = "LCSC for KiCad"
-PACKAGE_VERSION = "2.3.1"
+PACKAGE_VERSION = "2.3.2"
 REPOSITORY_URL = (
     "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm"
 )
