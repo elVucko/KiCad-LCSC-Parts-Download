@@ -14,7 +14,7 @@ PACKAGE_ID = "com.vucko.lcsc-parts"
 PACKAGE_NAME = "LCSC for KiCad"
 PACKAGE_VERSION = "2.2.1"
 REPOSITORY_URL = (
-    "https://raw.githubusercontent.com/elVucko/KiCAD-LCSC-Parts/main/pcm"
+    "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm"
 )
 
 
@@ -40,12 +40,12 @@ def _package_metadata() -> dict:
         },
         "maintainer": {
             "name": "Vucko",
-            "contact": {"web": "https://github.com/elVucko/KiCAD-LCSC-Parts"},
+            "contact": {"web": "https://github.com/elVucko/KiCad-LCSC-Parts-Download"},
         },
         "license": "MIT",
         "resources": {
-            "homepage": "https://github.com/elVucko/KiCAD-LCSC-Parts",
-            "repository": "https://github.com/elVucko/KiCAD-LCSC-Parts",
+            "homepage": "https://github.com/elVucko/KiCad-LCSC-Parts-Download",
+            "repository": "https://github.com/elVucko/KiCad-LCSC-Parts-Download",
         },
         "tags": ["lcsc", "easyeda", "ipc"],
         "versions": [
@@ -118,7 +118,7 @@ def build() -> None:
         "name": "KiCAD LCSC Parts",
         "maintainer": {
             "name": "Vucko",
-            "contact": {"web": "https://github.com/elVucko/KiCAD-LCSC-Parts"},
+            "contact": {"web": "https://github.com/elVucko/KiCad-LCSC-Parts-Download"},
         },
         "packages": {
             "url": f"{REPOSITORY_URL}/packages.json",

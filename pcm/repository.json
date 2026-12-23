@@ -4,14 +4,14 @@
   "maintainer": {
     "name": "Vucko",
     "contact": {
-      "web": "https://github.com/elVucko/KiCAD-LCSC-Parts"
+      "web": "https://github.com/elVucko/KiCad-LCSC-Parts-Download"
     }
   },
   "packages": {
-    "url": "https://raw.githubusercontent.com/elVucko/KiCAD-LCSC-Parts/main/pcm/packages.json",
-    "sha256": "c8f56263f5b3885c7d390014b237a039ddcb19634b441e94f54cd547645fd9f1",
-    "update_timestamp": 1797990116,
-    "update_time_utc": "2026-12-23 01:41:56"
+    "url": "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/packages.json",
+    "sha256": "031719a74c3f5e69f437ed4d53f09cd389aabb61f4098f20b9721b09bada19d3",
+    "update_timestamp": 1797991439,
+    "update_time_utc": "2026-12-23 02:03:59"
   },
   "schema_version": 2
 }

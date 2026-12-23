@@ -32,7 +32,7 @@ KiCad creates a plugin-specific Python environment and installs the declared dep
 
 In KiCad's Plugin and Content Manager, select **Manage → Add Repository** and enter this URL:
 
-`https://raw.githubusercontent.com/elVucko/KiCAD-LCSC-Parts/main/pcm/repository.json`
+`https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/repository.json`
 
 Install **LCSC for KiCad** from the package list.
 
