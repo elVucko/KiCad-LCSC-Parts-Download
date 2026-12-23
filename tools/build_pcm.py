@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PCM_DIR = ROOT / "pcm"
 PACKAGE_ID = "com.vucko.lcsc-parts"
 PACKAGE_NAME = "LCSC for KiCad"
-PACKAGE_VERSION = "2.2.1"
+PACKAGE_VERSION = "2.3.0"
 REPOSITORY_URL = (
     "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm"
 )
@@ -52,7 +52,7 @@ def _package_metadata() -> dict:
             {
                 "version": PACKAGE_VERSION,
                 "status": "testing",
-                "kicad_version": "11.0",
+                "kicad_version": "10.0",
                 "runtime": "ipc",
             }
         ],
@@ -112,6 +112,11 @@ def build() -> None:
     packages_bytes = _json_bytes(packages_doc)
     (PCM_DIR / "packages.json").write_bytes(packages_bytes)
 
+    # Icons shown in the Plugin and Content Manager list, before installation.
+    resources_path = PCM_DIR / "resources.zip"
+    with zipfile.ZipFile(resources_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(ROOT / "icons" / "app_icon_64.png", f"{PACKAGE_ID}/icon.png")
+
     now = datetime.now(timezone.utc).replace(microsecond=0)
     repository_doc = {
         "$schema": "https://go.kicad.org/pcm/schemas/v2#/definitions/Repository",
@@ -123,6 +128,12 @@ def build() -> None:
         "packages": {
             "url": f"{REPOSITORY_URL}/packages.json",
             "sha256": hashlib.sha256(packages_bytes).hexdigest(),
+            "update_timestamp": int(now.timestamp()),
+            "update_time_utc": now.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+        "resources": {
+            "url": f"{REPOSITORY_URL}/resources.zip",
+            "sha256": hashlib.sha256(resources_path.read_bytes()).hexdigest(),
             "update_timestamp": int(now.timestamp()),
             "update_time_utc": now.strftime("%Y-%m-%d %H:%M:%S"),
         },
