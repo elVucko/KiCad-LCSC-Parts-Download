@@ -2,12 +2,20 @@
 
 LCSC is a KiCad IPC plugin that downloads EasyEDA parts from LCSC and saves their symbols, footprints, and 3D models in a selected folder.
 
+| KiCad version | PCB Editor | Schematic Editor |
+|---|---|---|
+| 10 | Yes | Yes |
+| 11 | Yes | Yes |
+
+Tested on Windows x64. macOS and Linux have not been verified yet.
+
 ## Features
 
 - Download one or more LCSC part numbers in a single operation.
 - Accept IDs separated by spaces, commas, or semicolons. IDs are normalized to uppercase and duplicates are removed.
 - Save parts to the project folder at `libs/easyeda`, or choose another folder.
-- Skip parts already present in the library by default. The overwrite option downloads them again.
+- Skip parts already present in the library by default. The overwrite option downloads them again and may replace your manual edits, including a footprint shared by several parts.
+- Reuse an existing footprint when another part has the same footprint name.
 - Track downloaded IDs in `lcsc_index.json`. Existing LCSC IDs found in the symbol library are added to the index.
 - When the destination is inside the open project, register the symbol and footprint libraries in the project library tables. The plugin can also rewrite 3D model paths to use `${KIPRJMOD}`.
 - Show download output and destination files in the activity log. Download work runs in a background thread.
@@ -19,12 +27,13 @@ The plugin is an independent community project and is not affiliated with or end
 
 ## Requirements
 
-- KiCad with support for IPC plugins.
+- KiCad 10 or newer, with the KiCad API enabled.
+- An internet connection for installing dependencies and downloading parts.
 - The Python packages listed in `requirements.txt`: `kicad-python`, `easyeda2kicad`, `wxPython`, and `psutil`.
 
 Enable the KiCad API in **Preferences → Plugins**. IPC plugins receive the connection socket and token from the KiCad process that launches them.
 
-KiCad creates a plugin-specific Python environment and installs the declared dependencies when it loads the plugin. On Windows and macOS, KiCad supplies the Python interpreter used for this environment. On Linux, the available interpreter and binary wheels depend on the KiCad package and system. The plugin has currently been checked on Windows x64; macOS and Linux have not yet been verified. Linux installation may fail where a compatible `wxPython` wheel is unavailable.
+KiCad creates a plugin-specific Python environment and installs the declared dependencies when it loads the plugin. On Windows and macOS, KiCad supplies the Python interpreter used for this environment. On Linux, the available interpreter and binary wheels depend on the KiCad package and system. Linux installation may fail where a compatible `wxPython` wheel is unavailable.
 
 ## Installation
 
@@ -39,6 +48,10 @@ https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/rep
 Install **LCSC for KiCad** from the package list.
 
 Before launching the plugin, enable the KiCad API in **Preferences → Plugins** and restart KiCad. On first start, KiCad creates the plugin's Python environment and installs its dependencies. The action appears as **LCSC - Download Part** after setup completes.
+
+### Install from File
+
+Download `lcsc-parts.zip` from the [latest release](https://github.com/elVucko/KiCad-LCSC-Parts-Download/releases), then select **Install from File** in the Plugin and Content Manager. Do not use the "Source code" archives.
 
 See the [KiCad IPC add-on documentation](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/) for plugin directory and environment details.
 
@@ -61,6 +74,10 @@ The selected destination contains the EasyEDA symbol library, footprint library,
 - `easyeda.3dshapes/`
 
 For project destinations, the plugin also updates `sym-lib-table` and `fp-lib-table` in the project folder. The part index is stored as `lcsc_index.json` in the selected destination.
+
+## Troubleshooting
+
+If something goes wrong, check the activity log and `lcsc_parts_errors.log` in the system temporary folder (`%TEMP%` on Windows). Please [open an issue](https://github.com/elVucko/KiCad-LCSC-Parts-Download/issues) with your KiCad version, operating system, the LCSC ID and the relevant log lines.
 
 ## License
 
