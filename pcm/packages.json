@@ -4,8 +4,8 @@
     {
       "$schema": "https://go.kicad.org/pcm/schemas/v2",
       "name": "LCSC for KiCad",
-      "description": "Download LCSC parts and add their EasyEDA libraries to KiCad projects.",
-      "description_full": "An IPC plugin for downloading LCSC symbols, footprints and 3D models. It can register libraries in the current project and create portable project-relative 3D model paths.",
+      "description": "Preview and download LCSC parts and add their EasyEDA libraries to KiCad projects.",
+      "description_full": "An IPC plugin for downloading LCSC symbols, footprints and 3D models, with a 2D preview of the symbol and footprint before downloading. It can register libraries in the current project and create portable project-relative 3D model paths.",
       "identifier": "com.vucko.lcsc-parts",
       "type": "plugin",
       "author": {
@@ -32,14 +32,14 @@
       ],
       "versions": [
         {
-          "version": "2.3.2",
+          "version": "2.4.0",
           "status": "stable",
           "kicad_version": "10.0",
           "runtime": "ipc",
           "download_url": "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/releases/lcsc-parts.zip",
-          "download_sha256": "ce6fa58659bc613160c9ad945fe98e43cf3cf013c02aff40b2870d7956124c7d",
-          "download_size": 93094,
-          "install_size": 163648
+          "download_sha256": "c0f0b52f9465a88811745b268917fab24e29fb31fe81231b32feb42ea4868cf8",
+          "download_size": 110766,
+          "install_size": 233569
         }
       ]
     }

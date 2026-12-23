@@ -11,6 +11,7 @@ Tested on Windows x64. macOS and Linux have not been verified yet.
 
 ## Features
 
+- Preview the 2D symbol and footprint of the first entered LCSC ID before downloading. Scroll to zoom, drag to pan, and double-click (or select **Fit view**) to fit the drawing. Multi-unit symbols have one tab per unit. The preview uses a temporary folder and does not change your libraries, project tables, or settings.
 - Download one or more LCSC part numbers in a single operation.
 - Accept IDs separated by spaces, commas, or semicolons. IDs are normalized to uppercase and duplicates are removed.
 - Save parts to the project folder at `libs/easyeda`, or choose another folder.
@@ -61,7 +62,8 @@ See the [KiCad IPC add-on documentation](https://dev-docs.kicad.org/en/apis-and-
 2. Enter one or more LCSC IDs, such as `C2040` or `C2040, C25804`.
 3. Choose the project folder or a custom destination. A custom destination must be an absolute path.
 4. Project-relative 3D model links are enabled by default. Optionally allow replacing existing symbols, footprints, and 3D models; this choice is not remembered.
-5. Select **Download**. Use **Open folder** to view the destination.
+5. Optionally select **Preview** to inspect the first entered part without saving anything. **Download** in the preview closes it and downloads all entered IDs.
+6. Select **Download**. Use **Open folder** to view the destination.
 
 The project destination is available for a saved project. It is `<project folder>/libs/easyeda`. Project-relative 3D paths are available only when the selected destination is inside the open project. With that option disabled, existing 3D model paths are left unchanged. If a project library table already uses the `easyeda` nickname for another library, the plugin stops and asks you to resolve that conflict instead of replacing the entry.
 

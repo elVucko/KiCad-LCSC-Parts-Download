@@ -38,6 +38,8 @@ from .core import (
     run_download,
     tokenize_lcsc_ids,
 )
+from .preview import PartPreview, fetch_part_preview
+from .preview_ui import PreviewDialog
 
 _log = logging.getLogger("lcsc_parts")
 
@@ -233,6 +235,7 @@ class MainDialog(wx.Dialog):
         self._busy = False
         self._closing = False
         self._busy_custom: bool | None = None
+        self._busy_kind: str | None = None
         self._worker: threading.Thread | None = None
         self._cancel_event = threading.Event()
         self._download_process: subprocess.Popen[str] | None = None
@@ -264,6 +267,7 @@ class MainDialog(wx.Dialog):
         # Close together with KiCad (only when we are connected to it).
         self._kicad_gone = False
         self._modal_open = False
+        self._preview_dialog: PreviewDialog | None = None
         self._monitor = None
         if kicad is not None:
             from .kicad_monitor import KiCadMonitor
@@ -276,7 +280,13 @@ class MainDialog(wx.Dialog):
             return
         self._kicad_gone = True
         if self._busy:
-            self._append_log_ui("KiCad was closed. The window will close after the download.", "warn")
+            what = "preview" if self._busy_kind == "preview" else "download"
+            self._append_log_ui(
+                f"KiCad was closed. The window will close after the {what}.", "warn"
+            )
+        elif self._preview_dialog is not None:
+            # Closing the preview lets _show_preview close the main window.
+            self._preview_dialog.cancel()
         elif not self._modal_open:
             self.Close()
 
@@ -508,6 +518,14 @@ class MainDialog(wx.Dialog):
         self.download_btn.Bind(wx.EVT_BUTTON, self._on_download)
         actions.Add(self.download_btn, 0, wx.ALIGN_CENTER_VERTICAL)
 
+        self.preview_btn = wx.Button(body, label="Preview")
+        self.preview_btn.SetMinSize(wx.Size(d(110), d(38)))
+        self.preview_btn.SetToolTip(
+            "Show the symbol and footprint of the first entered LCSC ID without saving anything."
+        )
+        self.preview_btn.Bind(wx.EVT_BUTTON, self._on_preview)
+        actions.Add(self.preview_btn, 0, wx.LEFT | wx.ALIGN_CENTER_VERTICAL, d(8))
+
         self.open_btn = wx.Button(body, label="Open folder")
         self.open_btn.SetMinSize(wx.Size(d(120), d(38)))
         self.open_btn.SetToolTip("Open the destination folder in the file manager.")
@@ -695,25 +713,29 @@ class MainDialog(wx.Dialog):
 
         _enable(self.overwrite_cb, not busy)
         _enable(self.download_btn, not busy and self._ids_valid and error is None)
+        _enable(self.preview_btn, not busy and self._ids_valid)
         _enable(self.open_btn, not busy and library_dir is not None and library_dir.is_dir())
         _enable(self.clear_btn, not busy)
         _enable(self.close_btn, not busy)
 
-    def _set_busy(self, busy: bool) -> None:
+    def _set_busy(self, busy: bool, kind: str = "download") -> None:
         busy = bool(busy)
         if busy and not self._busy:
             # Freeze the destination mode chosen before the download started.
             self._busy_custom = bool(self.rb_custom.GetValue())
         self._busy = busy
+        self._busy_kind = kind if busy else None
         if self._busy:
             self.gauge.SetValue(0)
             self.gauge.Show()
-            self.download_btn.SetLabel("Downloading...")
+            self.download_btn.SetLabel("Downloading..." if kind == "download" else "Download")
+            self.preview_btn.SetLabel("Loading preview..." if kind == "preview" else "Preview")
             self._pulse_timer.Start(110)
         else:
             self._pulse_timer.Stop()
             self.gauge.Hide()
             self.download_btn.SetLabel("Download")
+            self.preview_btn.SetLabel("Preview")
         self._refresh_ui()
         self.body.Layout()
         self.Layout()
@@ -1106,6 +1128,100 @@ class MainDialog(wx.Dialog):
         if self._kicad_gone:
             self.Close()
 
+    def _on_preview(self, event: wx.CommandEvent | None = None) -> None:
+        if self._busy:
+            return
+        ids, invalid = parse_lcsc_ids(self.id_input.GetValue())
+        self._ids_valid = bool(ids) and not invalid
+        if not self._ids_valid:
+            self._refresh_ui()
+            if invalid:
+                message = (
+                    f"Invalid LCSC ID(s): {', '.join(invalid)}. "
+                    "Use the letter C followed by digits, e.g. C2040."
+                )
+            else:
+                message = "Enter at least one LCSC ID first (e.g. C2040)."
+            self._set_status(message, "error")
+            wx.Bell()
+            self.id_input.SetFocus()
+            return
+        part_id = ids[0]
+        self._cancel_event = threading.Event()
+        self._download_process = None
+        self._set_busy(True, "preview")
+        self._set_status(f"Loading preview for {part_id} - please wait...", "busy")
+        ignored = len(ids) - 1
+        suffix = f" (preview shows the first part; {ignored} more ignored)" if ignored else ""
+        self._post_log(f"Loading preview: {part_id}{suffix}", "info")
+        self._worker = threading.Thread(
+            target=self._preview_worker,
+            args=(part_id, self._cancel_event),
+            name="lcsc-preview",
+            daemon=True,
+        )
+        self._worker.start()
+
+    def _preview_worker(self, part_id: str, cancel_event: threading.Event) -> None:
+        preview: PartPreview | None = None
+        error: str | None = None
+        try:
+            preview = fetch_part_preview(
+                part_id,
+                cancel_event=cancel_event,
+                process_callback=self._set_download_process,
+            )
+        except Exception as exc:
+            error = str(exc) or f"{type(exc).__name__}: preview failed."
+        try:
+            wx.CallAfter(self._on_preview_finished, part_id, preview, error)
+        except Exception:
+            log_crash("Could not deliver the preview result:\n" + traceback.format_exc())
+
+    def _on_preview_finished(
+        self, part_id: str, preview: PartPreview | None, error: str | None
+    ) -> None:
+        if self._closing:
+            return
+        self._download_process = None
+        self._set_busy(False)
+        if preview is None:
+            message = error or "The preview could not be loaded."
+            self._post_log(f"Preview failed for {part_id}: {message}", "error")
+            self._set_status(f"Preview failed for {part_id}. See the activity log.", "error")
+            if self._kicad_gone:
+                self.Close()
+            return
+        self._post_log(
+            f"Preview ready: {part_id} -> {preview.symbol_name} / {preview.footprint_name}",
+            "ok",
+        )
+        self._set_status(f"Preview: {part_id} - {preview.symbol_name}", "ok")
+        if self._kicad_gone:
+            self.Close()
+            return
+        self._show_preview(preview)
+
+    def _show_preview(self, preview: PartPreview) -> None:
+        dialog = PreviewDialog(self, preview)
+        self._modal_open = True
+        download_requested = False
+        self._preview_dialog = dialog
+        try:
+            dialog.ShowModal()
+            download_requested = bool(dialog.download_requested)
+        finally:
+            self._preview_dialog = None
+            self._modal_open = False
+            try:
+                dialog.Destroy()
+            except Exception:
+                pass
+            if self._kicad_gone:
+                wx.CallAfter(self.Close)
+        if download_requested and not self._kicad_gone and not self._closing:
+            wx.CallAfter(self._on_download)
+
     def _on_pulse(self, event: wx.TimerEvent) -> None:
         if self._busy:
             self.gauge.Pulse()
@@ -1145,11 +1261,23 @@ class MainDialog(wx.Dialog):
         if self._busy:
             # Let the user stop the download instead of blocking the window
             # from closing while a network request is unresponsive.
+            if self._busy_kind == "preview":
+                message = (
+                    "A preview is still loading.\n\n"
+                    "If you close now it will be cancelled.\n\n"
+                    "Close anyway?"
+                )
+                aborted = "Preview cancelled by user (window closed)."
+            else:
+                message = (
+                    "A download is still running.\n\n"
+                    "If you close now it will be aborted, and a file that is being "
+                    "written at this very moment may be left incomplete.\n\n"
+                    "Close anyway?"
+                )
+                aborted = "Download aborted by user (window closed)."
             answer = wx.MessageBox(
-                "A download is still running.\n\n"
-                "If you close now it will be aborted, and a file that is being "
-                "written at this very moment may be left incomplete.\n\n"
-                "Close anyway?",
+                message,
                 PLUGIN_NAME,
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
                 self,
@@ -1162,7 +1290,7 @@ class MainDialog(wx.Dialog):
             process = self._download_process
             if process is not None:
                 self._stop_download_process(process)
-            self._append_log_ui("Download aborted by user (window closed).", "warn")
+            self._append_log_ui(aborted, "warn")
         self._save_settings()
         self._cleanup()
         if self.IsModal():

@@ -1,6 +1,6 @@
-# Dependencies installed by KiCad 11 into the plugin's own virtual environment.
+# Dependencies installed by KiCad into the plugin's own virtual environment.
 # KiCad runs pip with --only-binary :all:, so every entry must have wheels for
-# the Python bundled with KiCad (3.14 on KiCad 11.0, Windows x64 tested).
+# the Python used by KiCad (KiCad 10 and 11; Windows x64 tested).
 kicad-python>=0.9.3,<0.10
 easyeda2kicad>=1.0.1,<1.1
 wxPython>=4.4.0,<4.5

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PCM_DIR = ROOT / "pcm"
 PACKAGE_ID = "com.vucko.lcsc-parts"
 PACKAGE_NAME = "LCSC for KiCad"
-PACKAGE_VERSION = "2.3.2"
+PACKAGE_VERSION = "2.4.0"
 REPOSITORY_URL = (
     "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm"
 )
@@ -26,9 +26,10 @@ def _package_metadata() -> dict:
     return {
         "$schema": "https://go.kicad.org/pcm/schemas/v2",
         "name": PACKAGE_NAME,
-        "description": "Download LCSC parts and add their EasyEDA libraries to KiCad projects.",
+        "description": "Preview and download LCSC parts and add their EasyEDA libraries to KiCad projects.",
         "description_full": (
-            "An IPC plugin for downloading LCSC symbols, footprints and 3D models. "
+            "An IPC plugin for downloading LCSC symbols, footprints and 3D models, with a 2D "
+            "preview of the symbol and footprint before downloading. "
             "It can register libraries in the current project and create portable "
             "project-relative 3D model paths."
         ),
