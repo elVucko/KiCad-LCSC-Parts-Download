@@ -1,0 +1,37 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "com.vucko.lcsc-parts",
+  "name": "LCSC",
+  "description": "Download LCSC/EasyEDA symbols, footprints and 3D models straight into the current KiCad project or any folder you choose.",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.10"
+  },
+  "actions": [
+    {
+      "identifier": "open-downloader",
+      "name": "LCSC - Download Part",
+      "description": "Open the LCSC downloader window (LCSC ID to KiCad symbol, footprint and 3D model).",
+      "show-button": true,
+      "scopes": [
+        "pcb",
+        "schematic"
+      ],
+      "entrypoint": "lcsc_parts.py",
+      "icons-light": [
+        "icons/icon_light_16.png",
+        "icons/icon_light_24.png",
+        "icons/icon_light_32.png",
+        "icons/icon_light_48.png",
+        "icons/icon_light_64.png"
+      ],
+      "icons-dark": [
+        "icons/icon_dark_16.png",
+        "icons/icon_dark_24.png",
+        "icons/icon_dark_32.png",
+        "icons/icon_dark_48.png",
+        "icons/icon_dark_64.png"
+      ]
+    }
+  ]
+}
