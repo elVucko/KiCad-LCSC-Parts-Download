@@ -11,10 +11,10 @@ build/
 dist/
 *.egg-info/
 
-# KiCad pravi venv za plugin pri prvom pokretanju - ne ide u repo
+# Plugin environment created by KiCad
 python-environments/
 
-# Korisnički podaci i logovi
+# User data and logs
 settings.json
 *_errors.log
 *.log

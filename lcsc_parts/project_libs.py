@@ -1,5 +1,3 @@
-"""Register downloaded libraries in the PROJECT library tables using
-${KIPRJMOD} so the project is portable, and heal stale 3D model paths."""
 from __future__ import annotations
 
 import re
@@ -7,6 +5,9 @@ import logging
 from pathlib import Path, PureWindowsPath
 
 from . import LIBRARY_BASENAME
+import traceback
+
+from .bootstrap import log_crash
 
 _log = logging.getLogger("lcsc_parts")
 
@@ -116,7 +117,7 @@ def _find_lib_blocks(text: str, nick: str):
                                     for x in node[1:])):
                         spans.append((start, end))
                 except Exception:
-                    pass
+                    log_crash("Could not read a library table entry:\n" + traceback.format_exc())
                 start = None
             depth -= 1
     return spans
@@ -160,7 +161,6 @@ def _upsert(path: Path, root: str, nick: str, uri: str, descr: str) -> None:
     text = path.read_text(encoding="utf-8") if path.is_file() else f"({root}\n  (version 7)\n)\n"
     _ensure_nickname_available(path, nick, uri)
 
-    # Replace matching entries so duplicate table rows are removed.
     for a, b in reversed(_find_lib_blocks(text, nick)):
         line_start = text.rfind("\n", 0, a) + 1
         if text[line_start:a].strip() == "":
@@ -230,13 +230,11 @@ def rewrite_3d_paths_to_project(library_dir: Path, project_dir: Path) -> int:
             normalized_raw = raw.replace("\\\\", "\\")
             p = Path(normalized_raw)
             cand = p if p.is_absolute() else (mod.parent / p)
-            # 1) inside the project -> relativize directly
             try:
                 rel = cand.resolve().relative_to(project_dir)
                 return m.group(1) + '"${KIPRJMOD}/' + rel.as_posix() + '"'
             except (ValueError, OSError):
                 pass
-            # 2) stale/external path -> heal by filename if model exists in project
             model_name = PureWindowsPath(normalized_raw).name
             target = models_dir / model_name
             if not target.is_file():

@@ -1,4 +1,3 @@
-"""Cross-platform lock preventing multiple LCSC plugin windows."""
 from __future__ import annotations
 
 import errno
@@ -10,7 +9,6 @@ from . import PLUGIN_IDENTIFIER
 
 
 class PluginInstanceLock:
-    """Hold an OS file lock for the lifetime of the plugin process."""
 
     def __init__(self) -> None:
         suffix = ""

@@ -1,4 +1,3 @@
-"""Notice that KiCad has exited, so the plugin window does not stay behind."""
 from __future__ import annotations
 
 import threading
@@ -10,16 +9,10 @@ from kipy.proto.common import ApiStatusCode
 from .bootstrap import log_crash
 
 PING_INTERVAL_S = 2.0
-#: Consecutive failures required, so a briefly unresponsive KiCad is tolerated.
 MAX_FAILURES = 4
 
 
 def find_kicad_process() -> Any:
-    """The KiCad process that launched this plugin, or None if it is not found.
-
-    The nearest KiCad-named ancestor is used; on Windows a virtual environment
-    adds an extra python.exe between KiCad and the plugin.
-    """
     try:
         import psutil
 
@@ -35,7 +28,6 @@ def process_exited(process: Any) -> bool:
     try:
         return not process.is_running() or process.status() == "zombie"
     except Exception as exc:
-        # NoSuchProcess means it is gone; "access denied" does not.
         return type(exc).__name__ == "NoSuchProcess"
 
 
@@ -43,16 +35,14 @@ def is_alive(kicad: Any) -> bool:
     try:
         kicad.ping()
     except ApiError as exc:
-        # KiCad answered (for example "busy").  A token mismatch means that a
-        # different KiCad instance now owns the socket.
+        # An API error still means KiCad is running, unless the token changed.
         return exc.code != ApiStatusCode.AS_TOKEN_MISMATCH
-    except Exception:  # ConnectionError: nothing is answering
+    except Exception:
         return False
     return True
 
 
 class KiCadMonitor:
-    """Ping KiCad from a background thread and report once when it is gone."""
 
     def __init__(
         self,

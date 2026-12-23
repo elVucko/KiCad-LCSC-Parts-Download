@@ -1,9 +1,3 @@
-"""2D part preview: fetch a part into a temporary folder, parse the generated
-KiCad symbol and footprint, and build wx-independent drawing scenes.
-
-Nothing in this module writes to the library destination, the part index, the
-project library tables or the plugin settings.
-"""
 from __future__ import annotations
 
 import logging
@@ -26,7 +20,6 @@ _log = logging.getLogger("lcsc_parts")
 
 _LCSC_ID_RE = re.compile(r"^[Cc]\d{1,10}$")
 
-# Symbol colours (KiCad's classic schematic palette, tuned for a light canvas)
 SYMBOL_BG = "#F7F5EE"
 SYMBOL_LINE = "#840000"
 SYMBOL_FILL = "#FFF3C2"
@@ -39,7 +32,6 @@ PIN_LINE = "#840000"
 SYMBOL_DEFAULT_WIDTH = 0.254
 PIN_DEFAULT_WIDTH = 0.1524
 
-# Footprint colours (muted KiCad-like layers, readable on white)
 FOOTPRINT_BG = "#FFFFFF"
 _FOOTPRINT_LAYER_COLOURS = {
     "F.SilkS": "#0F172A",
@@ -84,11 +76,10 @@ _HOLE_NPTH = "#334155"
 
 
 class PreviewError(RuntimeError):
-    """Preview data could not be fetched or read (shown to the user)."""
+    pass
 
 
-# Drawing primitives. Coordinates are millimetres with the Y axis pointing
-# down (screen orientation); angles are degrees counter-clockwise on screen.
+# Units are mm, Y points down, angles are counter-clockwise.
 @dataclass(frozen=True)
 class LineItem:
     x1: float
@@ -125,9 +116,9 @@ class TextItem:
     text: str
     size: float
     colour: str
-    h_align: str = "center"  # left | center | right
-    v_align: str = "center"  # top | center | bottom
-    angle: float = 0.0       # degrees counter-clockwise on screen
+    h_align: str = "center"
+    v_align: str = "center"
+    angle: float = 0.0
     bold: bool = False
 
 
@@ -154,11 +145,9 @@ class PartPreview:
     footprint: Scene
     warnings: list[str] = field(default_factory=list)
     has_model: bool = False
-    #: (label, scene) for every unit of a multi-unit symbol; empty otherwise.
     symbol_units: list[tuple[str, Scene]] = field(default_factory=list)
 
 
-# S-expression helpers
 def _is_node(value: object, head: str | None = None) -> bool:
     if not isinstance(value, list) or not value or not isinstance(value[0], str):
         return False
@@ -202,7 +191,6 @@ def _float(node: object, index: int, default: float = 0.0) -> float:
 
 
 def _flag(node: object, word: str = "hide") -> bool:
-    """KiCad flag inside a node: bare ``word`` atom or ``(word yes)``."""
     if not isinstance(node, list):
         return False
     for item in node[1:]:
@@ -219,7 +207,6 @@ def _warn(warnings: list[str], message: str) -> None:
         warnings.append(message)
 
 
-# Geometry helpers
 def _rotate(x: float, y: float, angle_deg: float) -> tuple[float, float]:
     if not angle_deg:
         return x, y
@@ -279,7 +266,6 @@ def _oval_points(cx: float, cy: float, w: float, h: float, angle: float):
 
 
 def _arc_points_3p(start, mid, end, steps: int = 24) -> list[tuple[float, float]]:
-    """Sample the circular arc from *start* to *end* passing through *mid*."""
     x1, y1 = start
     x2, y2 = mid
     x3, y3 = end
@@ -307,7 +293,6 @@ def _arc_points_3p(start, mid, end, steps: int = 24) -> list[tuple[float, float]
 
 
 def _legacy_arc_points(center, point, angle_deg: float) -> list[tuple[float, float]]:
-    """KiCad legacy arc: centre, start point and sweep angle in file coordinates."""
     cx, cy = center
     px, py = point
     dx, dy = px - cx, py - cy
@@ -338,7 +323,6 @@ def _bezier_points(points: list[tuple[float, float]], steps: int = 24) -> list[t
     return result
 
 
-# Text effects
 @dataclass
 class _TextStyle:
     size: float = 1.27
@@ -376,7 +360,6 @@ def _text_style(effects: object, default_size: float = 1.27) -> _TextStyle:
 
 
 def _node_hidden(node: object) -> bool:
-    """Hidden flag stored in ``(effects ... hide)`` or a ``(hide yes)`` child."""
     if not isinstance(node, list):
         return False
     effects = _child(node, "effects")
@@ -397,7 +380,7 @@ def _shape_width(node: object, default: float) -> float:
             width = _float(width_node, 1, 0.0)
             if width > 0:
                 return width
-        if _atom(stroke, 1) is not None:  # (stroke 0.15) variant
+        if _atom(stroke, 1) is not None:
             width = _float(stroke, 1, 0.0)
             if width > 0:
                 return width
@@ -409,7 +392,6 @@ def _shape_width(node: object, default: float) -> float:
     return default
 
 
-# Bounds
 def _text_half_extents(item: TextItem) -> tuple[float, float]:
     lines = item.text.splitlines() or [item.text]
     width = max((len(line) for line in lines), default=0) * item.size * 0.62
@@ -452,7 +434,6 @@ def _compute_bounds(items: list[SceneItem]) -> tuple[float, float, float, float]
             c, s = math.cos(rad), math.sin(rad)
             for lx in (lx0, lx1):
                 for ly in (ly0, ly1):
-                    # visual counter-clockwise rotation on a Y-down canvas
                     xs.append(item.x + lx * c + ly * s)
                     ys.append(item.y - lx * s + ly * c)
     if not xs:
@@ -469,8 +450,6 @@ def _make_scene(items: list[SceneItem], background: str, empty_message: str) -> 
     )
 
 
-# Symbol (schematic) parsing. KiCad symbol files use Y pointing up; all
-# coordinates are converted to Y-down scene coordinates here.
 def _symbol_properties(symbol_node: list) -> dict[str, str]:
     props: dict[str, str] = {}
     for prop in _children(symbol_node, "property"):
@@ -616,7 +595,7 @@ def _symbol_pin_items(
 
     rad = math.radians(angle)
     dx = math.cos(rad)
-    dy = -math.sin(rad)  # KiCad pin angles are counter-clockwise in Y-up space
+    dy = -math.sin(rad)
     x0, y0 = x, y
     x1, y1 = x + dx * length, y + dy * length
     items: list[SceneItem] = [LineItem(x0, y0, x1, y1, PIN_DEFAULT_WIDTH, PIN_LINE)]
@@ -684,7 +663,6 @@ def _choose_symbol(symbols: list, lcsc_id: str | None = None):
 
 
 def _unit_and_style(unit_node: list) -> tuple[int, int] | None:
-    """(unit, body style) from a child symbol named ``<name>_<unit>_<style>``."""
     parts = (_atom(unit_node, 1) or "").rsplit("_", 2)
     if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
         return int(parts[1]), int(parts[2])
@@ -701,7 +679,6 @@ def _unit_numbers(symbol_node: list) -> list[int]:
 
 
 def _unit_label(number: int) -> str:
-    """KiCad style unit letters: A, B, ..., Z, AA, AB, ..."""
     label = ""
     while number > 0:
         number, rest = divmod(number - 1, 26)
@@ -712,7 +689,6 @@ def _unit_label(number: int) -> str:
 def parse_symbol_scene(
     symbol_node: list, warnings: list[str], unit_number: int | None = None
 ) -> tuple[Scene, dict[str, str], int]:
-    """Scene of one unit (the first by default) plus the items common to all."""
     items: list[SceneItem] = []
     props = _symbol_properties(symbol_node)
 
@@ -734,7 +710,7 @@ def parse_symbol_scene(
     selected = []
     for unit in unit_nodes:
         found = _unit_and_style(unit)
-        # Unit 0 and style 0 are shared; alternate body styles are not drawn.
+        # Unit 0 is shared by all units.
         if found is None or (found[0] in (0, unit_number) and found[1] in (0, 1)):
             selected.append(unit)
     if not selected and base_name:
@@ -757,7 +733,6 @@ def parse_symbol_scene(
             ):
                 _symbol_graphic_items(node, items, warnings)
 
-    # Visible properties (Reference, Value and any other shown field)
     for prop in _children(symbol_node, "property"):
         name = _atom(prop, 1) or ""
         value = (_atom(prop, 2) or "").replace("\n", " ")
@@ -786,7 +761,6 @@ def parse_symbol_scene(
     return scene, props, pin_count
 
 
-# Footprint parsing. KiCad footprint coordinates already use Y down.
 def _layer_colour(layer: str | None) -> str:
     layer = layer or "F.SilkS"
     if layer in _FOOTPRINT_LAYER_COLOURS:
@@ -914,7 +888,7 @@ def _parse_pad(
 def _fp_text_item(node: list, warnings: list[str]) -> TextItem | None:
     kind = (_atom(node, 1, "") or "").lower()
     if kind not in ("reference", "value"):
-        return None  # user/fabrication placeholders (for example %R) are left out
+        return None
     raw_text = _atom(node, 2, "") or ""
     at = _child(node, "at")
     layer_node = _child(node, "layer")
@@ -1054,11 +1028,9 @@ def parse_footprint_scene(
     return scene, name, description, pad_count, has_model
 
 
-# High level: files -> PartPreview
 def load_preview_files(
     symbol_path: Path | str, footprint_path: Path | str, lcsc_id: str
 ) -> PartPreview:
-    """Parse one ``.kicad_sym`` and one ``.kicad_mod`` file into a preview."""
     try:
         symbol_text = Path(symbol_path).read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
@@ -1089,7 +1061,6 @@ def load_preview_files(
         for number in numbers:
             scene, _, _ = parse_symbol_scene(symbol_node, warnings, number)
             symbol_units.append((_unit_label(number), scene))
-        # Count the pins of all units; pins shared by all units only once.
         pin_count = sum(
             1
             for unit in _children(symbol_node, "symbol")
@@ -1122,7 +1093,6 @@ def load_preview_files(
     )
 
 
-# Fetch into a temporary folder (no library, index, table or settings writes)
 def _extract_tool_error(lines: list[str]) -> str:
     candidates = [line.strip() for line in lines if line.strip()]
     for line in reversed(candidates):
@@ -1155,11 +1125,6 @@ def fetch_part_preview(
     cancel_event: threading.Event | None = None,
     process_callback: Callable[[subprocess.Popen[str] | None], None] | None = None,
 ) -> PartPreview:
-    """Fetch *part_id* into a temporary folder and return its preview.
-
-    The temporary folder is always removed before returning. Raises
-    :class:`PreviewError` with a user-readable message on failure.
-    """
     lcsc_id = str(part_id or "").strip().upper()
     if not _LCSC_ID_RE.fullmatch(lcsc_id):
         raise PreviewError(f"Invalid LCSC ID: {part_id}")

@@ -1,19 +1,4 @@
-﻿"""Process-level safety nets for the LCSC plugin process.
-
-KiCad 11 starts IPC plugin actions with redirected stdout/stderr pipes that are
-only drained after the plugin process exits.  Any Python traceback, wxWidgets
-debug message or C-library warning written to those pipes can fill the pipe
-buffer and deadlock the plugin window ("Not Responding").
-
-``install_stream_guards()`` therefore:
-
-* replaces ``sys.stdout`` / ``sys.stderr`` with a silent sink,
-* redirects OS-level file descriptors 1 and 2 to the null device so native
-  code (wxWidgets, C extensions, easyeda2kicad) cannot write to KiCad's pipes,
-* installs exception hooks that append unexpected errors to a small log file
-  in the user's temporary folder instead of writing to stderr.
-"""
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import os
 import sys
@@ -30,7 +15,6 @@ _installed = False
 
 
 class _NullStream:
-    """Minimal text stream that silently accepts all output."""
 
     encoding = "utf-8"
     errors = "replace"
@@ -68,7 +52,6 @@ def crash_log_path() -> Path:
 
 
 def log_crash(text: str) -> None:
-    """Append *text* to the crash log; never raises and never uses stderr."""
     try:
         path = crash_log_path()
         try:
@@ -95,10 +78,8 @@ def _format_exception(exc_type: object, exc: object, tb: object) -> str:
 
 
 def install_stream_guards() -> None:
-    """Make the current process immune to stdout/stderr pipe deadlocks."""
     global _installed
 
-    # Flush while the original streams are still valid, then detach them.
     for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
         try:
             stream.flush()
@@ -112,8 +93,7 @@ def install_stream_guards() -> None:
     sys.__stderr__ = sink  # type: ignore[assignment]
 
     if not _installed:
-        # Redirect the OS-level descriptors as well: native libraries write to
-        # fd 1/2 directly and would otherwise block on KiCad's unread pipes.
+        # Native libraries write to fd 1 and 2 directly.
         try:
             devnull_fd = os.open(os.devnull, os.O_WRONLY)
             try:

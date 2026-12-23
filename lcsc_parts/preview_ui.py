@@ -1,4 +1,3 @@
-"""wxPython 2D preview dialog (symbol and footprint) for LCSC parts."""
 from __future__ import annotations
 
 import math
@@ -42,8 +41,6 @@ def _font(
 
 
 class PreviewCanvas(wx.Panel):
-    """Renders a :class:`Scene` with zoom (wheel), pan (drag) and fit (double-click)."""
-
     def __init__(self, parent: wx.Window, scene: Scene):
         super().__init__(parent, style=wx.FULL_REPAINT_ON_RESIZE)
         self._scene = scene
@@ -74,7 +71,6 @@ class PreviewCanvas(wx.Panel):
         self.Bind(wx.EVT_LEFT_DCLICK, self._on_double_click)
         self.Bind(wx.EVT_MOUSE_CAPTURE_LOST, self._on_capture_lost)
 
-    # View calculations
     def _fit_view(
         self, width: int | None = None, height: int | None = None
     ) -> tuple[float, float, float]:
@@ -122,7 +118,6 @@ class PreviewCanvas(wx.Panel):
         self._user_view = True
         self.Refresh()
 
-    # Events
     def _on_size(self, event: wx.SizeEvent) -> None:
         event.Skip()
         if not self._user_view:
@@ -177,7 +172,6 @@ class PreviewCanvas(wx.Panel):
     def _on_double_click(self, event: wx.MouseEvent) -> None:
         self.fit()
 
-    # Painting
     def _px_width(self, width_mm: float) -> int:
         return max(1, int(round(max(width_mm, 0.03) * self._scale)))
 
@@ -281,7 +275,6 @@ class PreviewCanvas(wx.Panel):
     def render_to_dc(
         self, dc: wx.DC, width: int, height: int, *, fit: bool = False
     ) -> None:
-        """Draw the scene into an arbitrary DC (also used for off-screen checks)."""
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
             return
@@ -309,13 +302,10 @@ class PreviewCanvas(wx.Panel):
                 return
             self._render_scene(gc, width, height)
         except Exception:
-            # A paint handler must never raise: wx would print to stderr.
             log_crash("Error while painting the preview:\n" + traceback.format_exc())
 
 
 class PreviewDialog(wx.Dialog):
-    """Modal preview of one part's symbol and footprint."""
-
     def __init__(self, parent: wx.Window, part: PartPreview):
         super().__init__(
             parent,
@@ -340,7 +330,6 @@ class PreviewDialog(wx.Dialog):
         part = self.part
         root = wx.BoxSizer(wx.VERTICAL)
 
-        # Header
         header = wx.Panel(self)
         header.SetBackgroundColour(_colour(NAVY))
         header_sizer = wx.BoxSizer(wx.VERTICAL)
@@ -376,7 +365,6 @@ class PreviewDialog(wx.Dialog):
         accent.SetMinSize(wx.Size(-1, d(4)))
         root.Add(accent, 0, wx.EXPAND)
 
-        # Body
         body = wx.Panel(self)
         body.SetBackgroundColour(_colour(BODY_BG))
         body_sizer = wx.BoxSizer(wx.VERTICAL)
@@ -425,7 +413,6 @@ class PreviewDialog(wx.Dialog):
         self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._on_page_changed)
         body_sizer.Add(self.notebook, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, pad)
 
-        # Toolbar and dialog actions
         tools = wx.BoxSizer(wx.HORIZONTAL)
         self.fit_btn = wx.Button(body, label="Fit view")
         self.fit_btn.SetMinSize(wx.Size(d(92), d(34)))
@@ -470,7 +457,6 @@ class PreviewDialog(wx.Dialog):
         self.notebook.AddPage(page, title)
         return canvas
 
-    # Actions
     def _active_canvas(self) -> PreviewCanvas:
         index = self.notebook.GetSelection()
         if 0 <= index < len(self._canvases):
@@ -494,7 +480,6 @@ class PreviewDialog(wx.Dialog):
             self.Hide()
 
     def cancel(self) -> None:
-        """Close the preview without downloading (used when KiCad exits)."""
         self.download_requested = False
         self._finish(wx.ID_CANCEL)
 

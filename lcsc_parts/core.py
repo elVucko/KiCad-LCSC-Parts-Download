@@ -1,9 +1,4 @@
-﻿"""UI-independent logic for LCSC.
-
-Everything in this module can be imported and tested without wxPython or a
-running KiCad (a minimal fake ``kicad`` object is enough for most functions).
-"""
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import sys
 import time
@@ -21,20 +16,14 @@ from . import LIBRARY_BASENAME, PLUGIN_IDENTIFIER
 
 _log = logging.getLogger("lcsc_parts")
 
-#: LCSC codes look like "C2040" or "C25804": the letter C followed by digits.
 _LCSC_TOKEN_RE = re.compile(r"^[Cc]\d{1,10}$")
 _TOKEN_SPLIT_RE = re.compile(r"[\s,;]+")
 
 
-# Download output and part index
-# easyeda2kicad prints lines like:
-#   "Created Kicad symbol for ID : C2040"
-#   "Symbol name : RP2040"
 _SYMBOL_NAME_RE = re.compile(r"Symbol\s+name\s*:\s*(.+)", re.IGNORECASE)
 _CREATED_SYMBOL_RE = re.compile(r"Created\s+Kicad\s+symbol\s+for\s+ID\s*:\s*(C\d+)", re.IGNORECASE)
 _CREATED_FOOTPRINT_RE = re.compile(r"Created\s+Kicad\s+footprint\s+for\s+ID\s*:\s*(C\d+)", re.IGNORECASE)
 
-#: Side-car index of downloaded parts, stored inside the library folder.
 INDEX_FILE_NAME = "lcsc_index.json"
 
 
@@ -42,7 +31,6 @@ _FOOTPRINT_EXISTS_RE = re.compile(r"Footprint\s+for\s+(C\d+)\s+already\s+exists"
 
 
 def extract_created_parts(output_lines: list[str]) -> dict[str, str]:
-    """Return parts for which both symbol and footprint creation were reported."""
     symbol_names: dict[str, str] = {}
     symbol_ids: set[str] = set()
     footprint_ids: set[str] = set()
@@ -61,7 +49,6 @@ def extract_created_parts(output_lines: list[str]) -> dict[str, str]:
             continue
         m = _FOOTPRINT_EXISTS_RE.search(line)
         if m:
-            # Another part with the same package: the existing footprint is reused.
             footprint_ids.add(m.group(1).upper())
             current = None
             continue
@@ -79,7 +66,6 @@ def _index_path(library_dir: Path) -> Path:
 
 
 def load_index(library_dir: Path) -> dict[str, dict]:
-    """Return ``{lcsc_id: {"symbol": name, "updated": ...}}`` for known parts."""
     try:
         data = json.loads(_index_path(library_dir).read_text(encoding="utf-8"))
     except (FileNotFoundError, OSError, ValueError):
@@ -100,7 +86,6 @@ def save_index(library_dir: Path, index: dict[str, dict]) -> None:
         
         
 def _complete_lcsc_ids(text: str, library_dir: Path) -> set[str]:
-    """LCSC IDs of symbols whose footprint is not missing from our library."""
     from .project_libs import _parse, _tokenize
 
     found: set[str] = set()
@@ -128,17 +113,12 @@ def _complete_lcsc_ids(text: str, library_dir: Path) -> set[str]:
 
 
 def _adopt_existing_parts(library_dir: Path) -> dict[str, dict]:
-    """Synchronise the index with the symbol library.
-
-    Parts added manually are adopted; deleted or incomplete parts are removed.
-    """
     index = load_index(library_dir)
     sym_lib = library_dir / f"{LIBRARY_BASENAME}.kicad_sym"
     try:
         text = sym_lib.read_text(encoding="utf-8") if sym_lib.is_file() else ""
         found = _complete_lcsc_ids(text, library_dir)
     except (OSError, ValueError, IndexError):
-        # Unreadable or damaged library: keep the index as it is.
         return index
 
     removed_count = sum(1 for pid in index if pid not in found)
@@ -160,10 +140,8 @@ def _adopt_existing_parts(library_dir: Path) -> dict[str, dict]:
     return index
 
 
-# KiCad board and project context
 @dataclass
 class BoardContext:
-    """What we know about the PCB currently open in KiCad."""
 
     board_path: Path | None = None
     project_dir: Path | None = None
@@ -172,7 +150,6 @@ class BoardContext:
 
     @property
     def board_dir(self) -> Path | None:
-        """The folder that should own ``libs/easyeda`` for this board."""
         if self.board_path is not None and self.board_path.is_file():
             return self.board_path.parent
         if self.project_dir is not None and self.project_dir.is_dir():
@@ -187,20 +164,12 @@ class BoardContext:
 
 
 def query_board_context(kicad: Any) -> BoardContext:
-    """Ask KiCad (through kipy) for the open board and its project folder.
-
-    In KiCad 11 ``Board.name`` only holds the board file name (for example
-    ``pic_programmer.kicad_pcb``); the directory comes from the document's
-    project specifier (``board.get_project().path``).  Absolute board file
-    names are accepted as well, just in case a future version returns one.
-    """
     if kicad is None:
         return BoardContext(error="Not connected to KiCad")
 
     try:
         board = kicad.get_board()
-    except Exception as exc:  # ApiError, ConnectionError, ...
-        # No PCB is open: the action may come from the Schematic Editor.
+    except Exception as exc:
         context = _query_schematic_context(kicad)
         if context is None or context.project_dir is None:
             # KiCad 10 cannot report the open schematic over the API.
@@ -236,15 +205,12 @@ def query_board_context(kicad: Any) -> BoardContext:
             board_path = candidate.resolve()
 
     if board_path is not None and not board_path.is_file():
-        # The document is open in KiCad but has not been written to disk yet
-        # (or the API returned an unusual path) - do not guess a directory.
         board_path = None
 
     return BoardContext(board_path=board_path, project_dir=project_dir, error=None)
 
 
 def _project_dir_from_environment() -> Path | None:
-    """The project folder from KIPRJMOD, inherited from the KiCad process."""
     value = os.environ.get("KIPRJMOD", "").strip()
     if not value:
         return None
@@ -256,7 +222,6 @@ def _project_dir_from_environment() -> Path | None:
 
 
 def _query_schematic_context(kicad: Any) -> BoardContext | None:
-    """Project folder of the open schematic (KiCad 11), or None if there is none."""
     try:
         from kipy.proto.common.types import DocumentType
 
@@ -271,7 +236,6 @@ def _query_schematic_context(kicad: Any) -> BoardContext | None:
 
 
 def default_library_dir(context: BoardContext | None) -> Path | None:
-    """The original plugin's destination: ``<board folder>/libs/easyeda``."""
     if context is None:
         return None
     base = context.board_dir
@@ -281,7 +245,6 @@ def default_library_dir(context: BoardContext | None) -> Path | None:
 
 
 def is_within_project(path: Path | str, project_dir: Path | str | None) -> bool:
-    """True if *path* is inside *project_dir* (after resolving both)."""
     if project_dir is None or path is None or str(path) == "":
         return False
     try:
@@ -291,9 +254,7 @@ def is_within_project(path: Path | str, project_dir: Path | str | None) -> bool:
         return False
 
 
-# LCSC ID parsing and validation
 def tokenize_lcsc_ids(text: str) -> list[str]:
-    """Split user input on commas, semicolons and whitespace."""
     stripped = (text or "").strip()
     if not stripped:
         return []
@@ -301,11 +262,6 @@ def tokenize_lcsc_ids(text: str) -> list[str]:
 
 
 def parse_lcsc_ids(text: str) -> tuple[list[str], list[str]]:
-    """Return ``(valid_ids, invalid_tokens)``.
-
-    Valid IDs are normalised to upper case (``c2040`` -> ``C2040``) and
-    duplicates are removed while preserving order.
-    """
     valid: list[str] = []
     invalid: list[str] = []
     for token in tokenize_lcsc_ids(text):
@@ -318,7 +274,6 @@ def parse_lcsc_ids(text: str) -> tuple[list[str], list[str]]:
     return valid, invalid
 
 
-# Persistent settings
 @dataclass
 class AppSettings:
     use_custom_folder: bool = False
@@ -327,7 +282,6 @@ class AppSettings:
 
 
 class SettingsStore:
-    """Tiny JSON settings store in KiCad's plugin settings directory."""
 
     def __init__(self, directory: Path | str):
         self.directory = Path(directory)
@@ -384,20 +338,19 @@ class SettingsStore:
             return False
 
 
-# Downloading with easyeda2kicad
 class DownloadPreflightError(RuntimeError):
-    """Raised when a download cannot even be started (bad path, empty input...)."""
+    pass
 
 
 @dataclass
 class DownloadOutcome:
-    ids: list[str]                          # IDs actually sent to easyeda2kicad
+    ids: list[str]
     library_dir: Path
     returncode: int
     error: str | None = None
-    requested_ids: list[str] | None = None  # everything the user asked for
-    skipped_ids: list[str] | None = None    # already in library -> not touched
-    created: dict[str, str] | None = None   # ID -> symbol name (verified)
+    requested_ids: list[str] | None = None
+    skipped_ids: list[str] | None = None
+    created: dict[str, str] | None = None
 
     @property
     def ok(self) -> bool:
@@ -422,12 +375,6 @@ def build_easyeda_args(
     project_relative: bool = False,
     overwrite: bool = False,
 ) -> list[str]:
-    """Build the command-line arguments for easyeda2kicad.
-
-    ``lib_base`` is the output path without an extension. The tool creates
-    ``easyeda.kicad_sym``, ``easyeda.pretty/`` and ``easyeda.3dshapes/`` in
-    ``lib_base.parent``.
-    """
     args = ["--full", "--lcsc_id", *ids, "--output", str(lib_base)]
     if overwrite:
         args.append("--overwrite")
@@ -437,7 +384,6 @@ def build_easyeda_args(
 
 
 def _restore_symbol_lib(path: Path, backup: bytes | None) -> None:
-    """Put the symbol library back to its state before a failed download."""
     try:
         if backup is None:
             path.unlink(missing_ok=True)
@@ -457,15 +403,6 @@ def run_download(
     cancel_event: threading.Event | None = None,
     process_callback: Callable[[subprocess.Popen[str] | None], None] | None = None,
 ) -> DownloadOutcome:
-    """Download the given LCSC parts into *library_dir* using easyeda2kicad.
-
-    *library_dir* is the folder that will contain ``easyeda.kicad_sym``,
-    ``easyeda.pretty/`` and ``easyeda.3dshapes/``.  It is created when missing.
-
-    Parts that are already present in the library index are skipped unless
-    *overwrite* is True, so symbols the user edited in KiCad are never
-    replaced by accident (they are simply not passed to easyeda2kicad).
-    """
     normalised: list[str] = []
     for raw_id in ids:
         value = str(raw_id).strip().upper()
@@ -480,9 +417,7 @@ def run_download(
     library_dir = Path(library_dir).expanduser().resolve()
     lib_base = library_dir / LIBRARY_BASENAME
 
-    # easyeda2kicad treats an existing directory passed to --output as "put
-    # easyeda2kicad.* inside this folder".  A directory called "easyeda"
-    # would silently change the library name, so reject this destination.
+    # An existing folder with this name would change the library name.
     if lib_base.is_dir():
         raise DownloadPreflightError(
             f"A folder named '{LIBRARY_BASENAME}' already exists at {lib_base}. "
@@ -515,7 +450,6 @@ def run_download(
         except ValueError as exc:
             raise DownloadPreflightError(str(exc)) from exc
 
-    # Skip known LCSC IDs unless the user explicitly requests replacements.
     index = _adopt_existing_parts(library_dir)
     skipped: list[str] = []
     to_download: list[str] = []
@@ -611,12 +545,10 @@ def run_download(
             else:
                 returncode = returncode or code
         else:
-            # Do not leave a symbol without a footprint behind; a retry must work.
+            # Drop the half-written symbol so a retry works.
             _restore_symbol_lib(symbol_lib, backup)
             returncode = returncode or code or 1
 
-    # Record the parts that were really created so future runs can skip
-    # them (and never overwrite user edits).
     if created:
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
         for pid, sym in created.items():
@@ -636,7 +568,6 @@ def run_download(
 
 
 def collect_output_summary(library_dir: Path | str) -> list[tuple[str, Path, int | None]]:
-    """Return ``[(label, path, file_count_or_None), ...]`` for existing outputs."""
     library_dir = Path(library_dir)
     summary: list[tuple[str, Path, int | None]] = []
     symbol_lib = library_dir / f"{LIBRARY_BASENAME}.kicad_sym"
@@ -652,8 +583,6 @@ def collect_output_summary(library_dir: Path | str) -> list[tuple[str, Path, int
     return summary
 
 def make_project_portable(library_dir, project_dir, project_relative_3d=False):
-    """Register project libraries and optionally rewrite their 3D paths.
-    Returns (messages, level). Only possible when library is inside project."""
     from .project_libs import register_project_libraries, rewrite_3d_paths_to_project
     if project_dir is None:
         return (["No open project - libraries were saved but NOT registered. "

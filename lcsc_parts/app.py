@@ -1,9 +1,4 @@
-﻿"""wxPython user interface for LCSC.
-
-The dialog runs inside its own process (started by KiCad 11's plugin manager),
-so it creates its own ``wx.App`` and modal loop.
-"""
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import contextlib
 import ctypes
@@ -86,7 +81,6 @@ RELATIVE_TIP_OFF = (
 )
 
 
-# Small wx helpers
 def _colour(hex_string: str) -> wx.Colour:
     return wx.Colour(hex_string)
 
@@ -118,8 +112,6 @@ def _enable(ctrl: wx.Window, flag: bool) -> None:
 
 
 class _CardPanel(wx.Panel):
-    """Flat panel with a 1 px border and rounded corners."""
-
     def __init__(self, parent: wx.Window, *, bg: str, border: str, radius: int = 8):
         super().__init__(parent, style=wx.TAB_TRAVERSAL)
         self._bg = _colour(bg)
@@ -146,7 +138,6 @@ class _CardPanel(wx.Panel):
             bw = int(self._border_width)
             dc.SetPen(wx.Pen(self._border, bw))
             dc.SetBrush(wx.TRANSPARENT_BRUSH)
-            # wx.DC drawing methods require integer coordinates/sizes.
             half = bw // 2
             rect_w = max(1, int(width) - bw)
             rect_h = max(1, int(height) - bw)
@@ -156,12 +147,10 @@ class _CardPanel(wx.Panel):
             else:
                 dc.DrawRectangle(half, half, rect_w, rect_h)
         except Exception:
-            # A paint handler must never raise: wx would print the traceback to
-            # stderr, which is an unread pipe when launched from KiCad.
+            # Never raise here: KiCad does not read our stderr.
             log_crash("Error while painting a card panel:\n" + traceback.format_exc())
 
 
-# Logging bridges
 class _LogBridge(logging.Handler):
     def __init__(self, post: Callable[[str, str], None]):
         super().__init__()
@@ -185,8 +174,6 @@ class _LogBridge(logging.Handler):
 
 
 class _StreamBridge(io.TextIOBase):
-    """File-like object that forwards complete lines (used for stdout/stderr)."""
-
     def __init__(self, post: Callable[[str, str], None], level: str):
         self._post = post
         self._level = level
@@ -255,7 +242,6 @@ class MainDialog(wx.Dialog):
         self._load_settings()
         self._on_ids_changed()
 
-        # Log bridge (easyeda2kicad + our core module log through the root logger)
         self._log_handler = _LogBridge(self._post_log)
         root_logger = logging.getLogger()
         root_logger.addHandler(self._log_handler)
@@ -264,7 +250,6 @@ class MainDialog(wx.Dialog):
 
         self._write_welcome_log()
 
-        # Close together with KiCad (only when we are connected to it).
         self._kicad_gone = False
         self._modal_open = False
         self._preview_dialog: PreviewDialog | None = None
@@ -285,12 +270,10 @@ class MainDialog(wx.Dialog):
                 f"KiCad was closed. The window will close after the {what}.", "warn"
             )
         elif self._preview_dialog is not None:
-            # Closing the preview lets _show_preview close the main window.
             self._preview_dialog.cancel()
         elif not self._modal_open:
             self.Close()
 
-    # UI
     def _apply_window_icons(self) -> None:
         bundle = wx.IconBundle()
         for name in ("app_icon_32.png", "app_icon_48.png", "app_icon_64.png", "app_icon_128.png", "app_icon_256.png"):
@@ -302,7 +285,7 @@ class MainDialog(wx.Dialog):
                 if icon.IsOk():
                     bundle.AddIcon(icon)
             except Exception:
-                pass
+                log_crash("Could not load a window icon:\n" + traceback.format_exc())
         try:
             if bundle.GetIconCount() > 0:
                 self.SetIcons(bundle)
@@ -327,7 +310,6 @@ class MainDialog(wx.Dialog):
         d = self.FromDIP
         root = wx.BoxSizer(wx.VERTICAL)
 
-        # Header
         header = wx.Panel(self)
         header.SetBackgroundColour(_colour(NAVY))
         header_sizer = wx.BoxSizer(wx.HORIZONTAL)
@@ -346,7 +328,7 @@ class MainDialog(wx.Dialog):
         title.SetFont(_font(17, bold=True))
         title.SetForegroundColour(_colour("#FFFFFF"))
         subtitle = wx.StaticText(
-            header, label="LCSC to KiCad symbol, footprint & 3D model"
+            header, label="LCSC to KiCad symbol, footprint && 3D model"
         )
         subtitle.SetFont(_font(9.5))
         subtitle.SetForegroundColour(_colour("#94A3B8"))
@@ -371,14 +353,12 @@ class MainDialog(wx.Dialog):
         accent.SetMinSize(wx.Size(-1, d(4)))
         root.Add(accent, 0, wx.EXPAND)
 
-        # Main controls
         body = wx.Panel(self)
         body.SetBackgroundColour(_colour(BODY_BG))
         self.body = body
         content = wx.BoxSizer(wx.VERTICAL)
         pad = d(12)
 
-        # LCSC input card
         self.id_card = _CardPanel(body, bg=CARD_BG, border=CARD_BORDER, radius=d(8))
         id_sizer = wx.BoxSizer(wx.VERTICAL)
 
@@ -416,7 +396,6 @@ class MainDialog(wx.Dialog):
         self.id_card.SetSizer(id_sizer)
         content.Add(self.id_card, 0, wx.EXPAND)
 
-        # Destination card
         self.dest_card = _CardPanel(body, bg=CARD_BG, border=CARD_BORDER, radius=d(8))
         dest_sizer = wx.BoxSizer(wx.VERTICAL)
         dest_title = wx.StaticText(self.dest_card, label="DOWNLOAD DESTINATION")
@@ -509,7 +488,6 @@ class MainDialog(wx.Dialog):
         self.dest_card.SetSizer(dest_sizer)
         content.Add(self.dest_card, 0, wx.EXPAND | wx.TOP, d(10))
 
-        # Action buttons
         actions = wx.BoxSizer(wx.HORIZONTAL)
         self.download_btn = wx.Button(body, label="Download")
         self.download_btn.SetFont(_font(10.5, bold=True))
@@ -546,13 +524,11 @@ class MainDialog(wx.Dialog):
         actions.Add(self.close_btn, 0, wx.LEFT | wx.ALIGN_CENTER_VERTICAL, d(8))
         content.Add(actions, 0, wx.EXPAND | wx.TOP, d(12))
 
-        # Progress gauge (hidden while idle)
         self.gauge = wx.Gauge(body, range=100, style=wx.GA_HORIZONTAL | wx.GA_SMOOTH)
         self.gauge.SetMinSize(wx.Size(-1, d(10)))
         self.gauge.Hide()
         content.Add(self.gauge, 0, wx.EXPAND | wx.TOP, d(8))
 
-        # Activity log
         log_title = wx.StaticText(body, label="ACTIVITY LOG")
         log_title.SetFont(_font(8.5, bold=True))
         log_title.SetForegroundColour(_colour(ACCENT_TEXT))
@@ -574,7 +550,6 @@ class MainDialog(wx.Dialog):
         self.log_card.SetSizer(log_sizer)
         content.Add(self.log_card, 1, wx.EXPAND | wx.TOP, d(6))
 
-        # Status line
         self.status_label = wx.StaticText(
             body, label="Ready", style=wx.ST_ELLIPSIZE_MIDDLE | wx.ST_NO_AUTORESIZE
         )
@@ -590,7 +565,6 @@ class MainDialog(wx.Dialog):
         self.SetSizer(root)
         self.Layout()
 
-    # Settings
     def _load_settings(self) -> None:
         settings = self.settings_store.load()
         self.custom_path_ctrl.ChangeValue(settings.custom_folder)
@@ -598,8 +572,7 @@ class MainDialog(wx.Dialog):
             self.rb_custom.SetValue(True)
         else:
             self.rb_default.SetValue(True)
-        # The user's choice is kept separately: the checkbox is cleared while it
-        # does not apply (destination outside the project).
+        # Keep the user's choice while the checkbox does not apply.
         self._relative_pref = bool(settings.relative_3d)
         self.project_relative_cb.SetValue(self._relative_pref)
 
@@ -613,9 +586,7 @@ class MainDialog(wx.Dialog):
     def _save_settings(self) -> None:
         self.settings_store.save(self._current_settings())
 
-    # Logging
     def _post_log(self, text: str, level: str = "info") -> None:
-        """Thread-safe: queue a log line on the UI thread."""
         wx.CallAfter(self._append_log_ui, text, level)
 
     def _append_log_ui(self, text: str, level: str = "info") -> None:
@@ -654,7 +625,6 @@ class MainDialog(wx.Dialog):
         if self.default_dir is not None:
             self._append_log_ui(f"Project default folder: {self.default_dir}", "info")
 
-    # Status
     def _set_status(self, text: str, kind: str = "idle") -> None:
         self.status_label.SetLabel(text)
         self.status_label.SetToolTip(text)
@@ -663,15 +633,12 @@ class MainDialog(wx.Dialog):
         )
         self.status_label.Refresh()
 
-    # Destination state
     def _using_custom_folder(self) -> bool:
-        """Selected destination mode, frozen while a download is running."""
         if self._busy and self._busy_custom is not None:
             return self._busy_custom
         return bool(self.rb_custom.GetValue())
 
     def _current_library_dir(self) -> tuple[Path | None, str | None]:
-        """Resolve the currently selected destination folder (or explain why not)."""
         if self._using_custom_folder():
             raw = self.custom_path_ctrl.GetValue().strip()
             if not raw:
@@ -688,14 +655,10 @@ class MainDialog(wx.Dialog):
         return self.default_dir, None
 
     def _refresh_ui(self) -> None:
-        """Enable/disable controls and checkboxes according to the current state."""
         busy = self._busy
         custom_active = self._using_custom_folder()
         _enable(self.id_input, not busy)
-        # Note: radio buttons are intentionally NOT disabled while busy.
-        # wxMSW automatically checks another radio button in the group when the
-        # selected one is disabled, which would silently switch the destination
-        # mode. _on_radio_changed ignores and reverts clicks while busy instead.
+        # Radios stay enabled: disabling the selected one makes wxMSW pick another.
         _enable(self.custom_path_ctrl, not busy and custom_active)
         _enable(self.browse_btn, not busy and custom_active)
 
@@ -721,7 +684,6 @@ class MainDialog(wx.Dialog):
     def _set_busy(self, busy: bool, kind: str = "download") -> None:
         busy = bool(busy)
         if busy and not self._busy:
-            # Freeze the destination mode chosen before the download started.
             self._busy_custom = bool(self.rb_custom.GetValue())
         self._busy = busy
         self._busy_kind = kind if busy else None
@@ -742,7 +704,6 @@ class MainDialog(wx.Dialog):
         if not self._busy:
             self._busy_custom = None
 
-    # Events
     def _on_ids_changed(self, event: wx.CommandEvent | None = None) -> None:
         text = self.id_input.GetValue()
         tokens = tokenize_lcsc_ids(text)
@@ -777,8 +738,6 @@ class MainDialog(wx.Dialog):
 
     def _on_radio_changed(self, event: wx.CommandEvent) -> None:
         if self._busy:
-            # Destination mode is locked during a download. Restore the
-            # selection that was active when the download started.
             if self._busy_custom:
                 self.rb_custom.SetValue(True)
             else:
@@ -931,7 +890,7 @@ class MainDialog(wx.Dialog):
                     outcome = DownloadOutcome(
                         ids=list(ids), library_dir=library_dir, returncode=1, error=str(exc)
                     )
-                except Exception as exc:  # never let the worker die silently
+                except Exception as exc:
                     outcome = DownloadOutcome(
                         ids=list(ids),
                         library_dir=library_dir,
@@ -951,7 +910,7 @@ class MainDialog(wx.Dialog):
                 try:
                     bridge.flush()
                 except Exception:
-                    pass
+                    log_crash("Could not destroy the preview dialog:\n" + traceback.format_exc())
         if outcome is None:
             outcome = DownloadOutcome(
                 ids=list(ids),
@@ -1036,7 +995,6 @@ class MainDialog(wx.Dialog):
                     "warn",
                 )
 
-            # Keep the project portable (only when new files were written).
             if created:
                 port_msgs, port_level = make_project_portable(
                     outcome.library_dir,
@@ -1259,8 +1217,6 @@ class MainDialog(wx.Dialog):
 
     def _on_close(self, event: wx.CloseEvent) -> None:
         if self._busy:
-            # Let the user stop the download instead of blocking the window
-            # from closing while a network request is unresponsive.
             if self._busy_kind == "preview":
                 message = (
                     "A preview is still loading.\n\n"
@@ -1305,24 +1261,22 @@ class MainDialog(wx.Dialog):
         try:
             self._pulse_timer.Stop()
         except Exception:
-            pass
+            log_crash("Could not stop the progress timer:\n" + traceback.format_exc())
         try:
             logging.getLogger().removeHandler(self._log_handler)
         except Exception:
-            pass
+            log_crash("Could not remove the log handler:\n" + traceback.format_exc())
 
 
-# Entry point
 def main(argv: list[str] | None = None) -> int:
-    # Must be the very first thing: KiCad does not drain our stdout/stderr
-    # pipes until this process exits, so any write to them can deadlock the UI.
+    # Keep this first, or writing to stdout/stderr can hang the window.
     install_stream_guards()
 
     if sys.platform == "win32":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(PLUGIN_IDENTIFIER)
         except Exception:
-            pass
+            log_crash("Could not set the taskbar identity:\n" + traceback.format_exc())
 
     try:
         app = wx.App(False)
@@ -1353,7 +1307,7 @@ def main(argv: list[str] | None = None) -> int:
                         "Launch this action from the PCB or Schematic Editor with the KiCad API enabled."
                     )
 
-                from kipy import KiCad  # imported lazily so custom-folder mode can still start
+                from kipy import KiCad
 
                 kicad = KiCad(socket_path=socket_path, kicad_token=api_token)
                 ctx = query_board_context(kicad)
@@ -1383,7 +1337,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     dialog.Destroy()
                 except Exception:
-                    pass
+                    log_crash("Could not destroy the main window:\n" + traceback.format_exc())
             return 0
         except Exception:
             log_crash("Unhandled exception while starting the plugin:\n" + traceback.format_exc())

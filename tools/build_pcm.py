@@ -1,4 +1,3 @@
-"""Build the KiCad Plugin and Content Manager package and repository index."""
 from __future__ import annotations
 
 import hashlib
@@ -113,7 +112,6 @@ def build() -> None:
     packages_bytes = _json_bytes(packages_doc)
     (PCM_DIR / "packages.json").write_bytes(packages_bytes)
 
-    # Icons shown in the Plugin and Content Manager list, before installation.
     resources_path = PCM_DIR / "resources.zip"
     with zipfile.ZipFile(resources_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(ROOT / "icons" / "app_icon_64.png", f"{PACKAGE_ID}/icon.png")
