@@ -5,7 +5,6 @@ from pathlib import Path
 PLUGIN_DIR = Path(__file__).resolve().parent
 if str(PLUGIN_DIR) not in sys.path:
     sys.path.insert(0, str(PLUGIN_DIR))
-# Must run before wx and kipy are imported.
 from lcsc_parts.bootstrap import install_stream_guards, log_crash  # noqa: E402
 install_stream_guards()
 if __name__ == "__main__":

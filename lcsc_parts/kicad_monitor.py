@@ -35,7 +35,6 @@ def is_alive(kicad: Any) -> bool:
     try:
         kicad.ping()
     except ApiError as exc:
-        # An API error still means KiCad is running, unless the token changed.
         return exc.code != ApiStatusCode.AS_TOKEN_MISMATCH
     except Exception:
         return False

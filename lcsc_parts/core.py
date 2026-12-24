@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import sys
 import time
@@ -112,6 +112,19 @@ def _complete_lcsc_ids(text: str, library_dir: Path) -> set[str]:
     return found
 
 
+def library_status(library_dir: Path, ids: list[str]) -> dict[str, str]:
+    try:
+        text = (library_dir / f"{LIBRARY_BASENAME}.kicad_sym").read_text(encoding="utf-8")
+        complete = _complete_lcsc_ids(text, library_dir)
+    except (OSError, ValueError, IndexError):
+        text, complete = "", set()
+    listed = {m.upper() for m in re.findall(r'"([Cc]\d{1,10})"', text)}
+    return {
+        i: "present" if i in complete else "incomplete" if i in listed else "new"
+        for i in ids
+    }
+
+
 def _adopt_existing_parts(library_dir: Path) -> dict[str, dict]:
     index = load_index(library_dir)
     sym_lib = library_dir / f"{LIBRARY_BASENAME}.kicad_sym"
@@ -172,7 +185,6 @@ def query_board_context(kicad: Any) -> BoardContext:
     except Exception as exc:
         context = _query_schematic_context(kicad)
         if context is None or context.project_dir is None:
-            # KiCad 10 cannot report the open schematic over the API.
             env_dir = _project_dir_from_environment()
             if env_dir is not None:
                 context = BoardContext(project_dir=env_dir, from_schematic=True)
@@ -417,7 +429,6 @@ def run_download(
     library_dir = Path(library_dir).expanduser().resolve()
     lib_base = library_dir / LIBRARY_BASENAME
 
-    # An existing folder with this name would change the library name.
     if lib_base.is_dir():
         raise DownloadPreflightError(
             f"A folder named '{LIBRARY_BASENAME}' already exists at {lib_base}. "
@@ -545,7 +556,6 @@ def run_download(
             else:
                 returncode = returncode or code
         else:
-            # Drop the half-written symbol so a retry works.
             _restore_symbol_lib(symbol_lib, backup)
             returncode = returncode or code or 1
 

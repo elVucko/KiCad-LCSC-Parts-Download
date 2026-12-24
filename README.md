@@ -7,20 +7,20 @@ LCSC is a KiCad IPC plugin that downloads EasyEDA parts from LCSC and saves thei
 | 10 | Yes | Unofficial |
 | 11 | Yes | Yes |
 
-Tested on Windows x64. macOS and Linux have not been verified yet.
+Tested on Windows x64 and Linux Mint (KiCad 10). macOS has not been verified yet.
 
 ## Screenshots
 
-<p align="center">
-  <img src="docs/images/main-window.png" alt="LCSC plugin main window" width="520">
-</p>
-
-| Symbol preview | Footprint preview |
+| Light theme | Dark theme |
 |---|---|
-| <img src="docs/images/preview-symbol.png" alt="Symbol preview of an ESP32-S3" width="420"> | <img src="docs/images/preview-footprint.png" alt="Footprint preview of a QFN-56 package" width="420"> |
+| <img src="docs/images/main-light.png" alt="Main window, light theme" width="420"> | <img src="docs/images/main-dark.png" alt="Main window, dark theme" width="420"> |
+| <img src="docs/images/preview-symbol-light.png" alt="Symbol preview, light theme" width="420"> | <img src="docs/images/preview-symbol-dark.png" alt="Symbol preview, dark theme" width="420"> |
+| <img src="docs/images/preview-footprint-light.png" alt="Footprint preview, light theme" width="420"> | <img src="docs/images/preview-footprint-dark.png" alt="Footprint preview, dark theme" width="420"> |
 
 ## Features
 
+- Shows whether an entered part is already in the selected library, not there yet, or incomplete.
+- Optional dark theme (applied the next time the plugin is opened).
 - Preview the 2D symbol and footprint of the first entered LCSC ID before downloading. Scroll to zoom, drag to pan, and double-click (or select **Fit view**) to fit the drawing. Multi-unit symbols have one tab per unit. The preview uses a temporary folder and does not change your libraries, project tables, or settings.
 - Download one or more LCSC part numbers in a single operation.
 - Accept IDs separated by spaces, commas, or semicolons. IDs are normalized to uppercase and duplicates are removed.

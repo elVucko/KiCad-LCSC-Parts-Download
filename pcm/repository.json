@@ -9,15 +9,15 @@
   },
   "packages": {
     "url": "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/packages.json",
-    "sha256": "dad40af27267204da537ad8ac50f2ddd4c0fb8cc3f81e958ce4d760aa5496bb6",
-    "update_timestamp": 1798059192,
-    "update_time_utc": "2026-12-23 20:53:12"
+    "sha256": "930d5d1a30155587ccfdf4c0125a33af4ed2b48c65f78bfda0e568518e510f20",
+    "update_timestamp": 1798109945,
+    "update_time_utc": "2026-12-24 10:59:05"
   },
   "resources": {
     "url": "https://raw.githubusercontent.com/elVucko/KiCad-LCSC-Parts-Download/main/pcm/resources.zip",
-    "sha256": "759f32dcaceaa57ae461db70f33cbf28224a51d88f7171ac60be48ec91c45a50",
-    "update_timestamp": 1798059192,
-    "update_time_utc": "2026-12-23 20:53:12"
+    "sha256": "7c2e748bf3e51b1351ff7b4b1b4b713d35a4f66bd0f89d7db0675900407c3d3a",
+    "update_timestamp": 1798109945,
+    "update_time_utc": "2026-12-24 10:59:05"
   },
   "schema_version": 2
 }

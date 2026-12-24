@@ -79,7 +79,6 @@ class PreviewError(RuntimeError):
     pass
 
 
-# Units are mm, Y points down, angles are counter-clockwise.
 @dataclass(frozen=True)
 class LineItem:
     x1: float
@@ -710,7 +709,6 @@ def parse_symbol_scene(
     selected = []
     for unit in unit_nodes:
         found = _unit_and_style(unit)
-        # Unit 0 is shared by all units.
         if found is None or (found[0] in (0, unit_number) and found[1] in (0, 1)):
             selected.append(unit)
     if not selected and base_name:

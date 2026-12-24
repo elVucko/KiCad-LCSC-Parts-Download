@@ -1,6 +1,6 @@
 PLUGIN_IDENTIFIER = "com.vucko.lcsc-parts"
 PLUGIN_NAME = "LCSC"
-PLUGIN_VERSION = "2.4.0"
+PLUGIN_VERSION = "2.5.0"
 LIBRARY_BASENAME = "easyeda"
 LIBRARY_DIR_NAME = "easyeda"
 __all__ = [

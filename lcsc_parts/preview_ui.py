@@ -5,7 +5,7 @@ import traceback
 
 import wx
 
-from . import PLUGIN_NAME
+from . import PLUGIN_NAME, theme
 from .bootstrap import log_crash
 from .preview import (
     CircleItem,
@@ -59,7 +59,7 @@ class PreviewCanvas(wx.Panel):
         self._arrow_cursor = wx.Cursor(wx.CURSOR_ARROW)
 
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.SetBackgroundColour(_colour(scene.background))
+        self.SetBackgroundColour(_colour(theme.canvas_colour(scene.background)))
         self.SetMinSize(self.FromDIP(wx.Size(360, 280)))
         self.SetToolTip("Scroll to zoom, drag to pan, double-click to fit.")
         self.Bind(wx.EVT_PAINT, self._on_paint)
@@ -196,7 +196,7 @@ class PreviewCanvas(wx.Panel):
         ox = self._origin_x
         oy = self._origin_y
         if isinstance(item, LineItem):
-            pen = wx.Pen(_colour(item.colour), self._px_width(item.width))
+            pen = wx.Pen(_colour(theme.canvas_colour(item.colour)), self._px_width(item.width))
             pen.SetCap(wx.CAP_ROUND)
             gc.SetPen(pen)
             gc.StrokeLine(
@@ -215,12 +215,12 @@ class PreviewCanvas(wx.Panel):
                 path.AddLineToPoint(ox + x * scale, oy + y * scale)
             if item.closed:
                 path.CloseSubpath()
-            pen = wx.Pen(_colour(item.colour), self._px_width(item.width))
+            pen = wx.Pen(_colour(theme.canvas_colour(item.colour)), self._px_width(item.width))
             pen.SetJoin(wx.JOIN_ROUND)
             pen.SetCap(wx.CAP_ROUND)
             gc.SetPen(pen)
             if item.fill:
-                gc.SetBrush(wx.Brush(_colour(item.fill)))
+                gc.SetBrush(wx.Brush(_colour(theme.canvas_colour(item.fill))))
             else:
                 gc.SetBrush(wx.TRANSPARENT_BRUSH)
             gc.DrawPath(path)
@@ -228,9 +228,9 @@ class PreviewCanvas(wx.Panel):
             cx = ox + item.cx * scale
             cy = oy + item.cy * scale
             r = max(item.r * scale, 0.75)
-            gc.SetPen(wx.Pen(_colour(item.colour), self._px_width(item.width)))
+            gc.SetPen(wx.Pen(_colour(theme.canvas_colour(item.colour)), self._px_width(item.width)))
             if item.fill:
-                gc.SetBrush(wx.Brush(_colour(item.fill)))
+                gc.SetBrush(wx.Brush(_colour(theme.canvas_colour(item.fill))))
             else:
                 gc.SetBrush(wx.TRANSPARENT_BRUSH)
             gc.DrawEllipse(cx - r, cy - r, 2.0 * r, 2.0 * r)
@@ -240,7 +240,7 @@ class PreviewCanvas(wx.Panel):
             pixel_height = item.size * scale
             if pixel_height < 2.0:
                 return
-            gc.SetFont(self._font_for(pixel_height, item.bold), _colour(item.colour))
+            gc.SetFont(self._font_for(pixel_height, item.bold), _colour(theme.canvas_colour(item.colour)))
             tw, th = gc.GetTextExtent(item.text)
             if item.h_align == "left":
                 tx = 0.0
@@ -291,7 +291,7 @@ class PreviewCanvas(wx.Panel):
     def _on_paint(self, event: wx.PaintEvent) -> None:
         try:
             dc = wx.AutoBufferedPaintDC(self)
-            dc.SetBackground(wx.Brush(_colour(self._scene.background)))
+            dc.SetBackground(wx.Brush(_colour(theme.canvas_colour(self._scene.background))))
             dc.Clear()
             gc = wx.GraphicsContext.Create(dc)
             if gc is None:
@@ -317,7 +317,6 @@ class PreviewDialog(wx.Dialog):
         self.download_requested = False
         self._finished = False
         d = self.FromDIP
-        self.SetBackgroundColour(_colour(BODY_BG))
         self.SetMinSize(d(wx.Size(720, 560)))
         self.SetSize(d(wx.Size(920, 720)))
         self._build_ui()
@@ -331,12 +330,10 @@ class PreviewDialog(wx.Dialog):
         root = wx.BoxSizer(wx.VERTICAL)
 
         header = wx.Panel(self)
-        header.SetBackgroundColour(_colour(NAVY))
         header_sizer = wx.BoxSizer(wx.VERTICAL)
         title_text = f"{part.lcsc_id}  -  {part.symbol_name}"
         self.title_label = wx.StaticText(header, label=title_text)
         self.title_label.SetFont(_font(15, bold=True))
-        self.title_label.SetForegroundColour(_colour("#FFFFFF"))
         self.title_label.SetToolTip(title_text)
         header_sizer.Add(self.title_label, 0, wx.EXPAND)
 
@@ -351,7 +348,7 @@ class PreviewDialog(wx.Dialog):
             style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE,
         )
         self.desc_label.SetFont(_font(9.5))
-        self.desc_label.SetForegroundColour(_colour("#CBD5E1"))
+        self.desc_label.SetForegroundColour(_colour(theme.system(wx.SYS_COLOUR_GRAYTEXT)))
         self.desc_label.SetToolTip(description_full)
         header_sizer.Add(self.desc_label, 0, wx.EXPAND | wx.TOP, d(3))
 
@@ -360,13 +357,8 @@ class PreviewDialog(wx.Dialog):
         header.SetSizer(header_wrap)
         root.Add(header, 0, wx.EXPAND)
 
-        accent = wx.Panel(self)
-        accent.SetBackgroundColour(_colour(ACCENT))
-        accent.SetMinSize(wx.Size(-1, d(4)))
-        root.Add(accent, 0, wx.EXPAND)
 
         body = wx.Panel(self)
-        body.SetBackgroundColour(_colour(BODY_BG))
         body_sizer = wx.BoxSizer(wx.VERTICAL)
         pad = d(12)
 
@@ -381,7 +373,7 @@ class PreviewDialog(wx.Dialog):
             style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE,
         )
         self.meta_label.SetFont(_font(9.5, bold=True))
-        self.meta_label.SetForegroundColour(_colour(TEXT_BODY))
+        self.meta_label.SetForegroundColour(_colour(theme.system(wx.SYS_COLOUR_WINDOWTEXT)))
         self.meta_label.SetToolTip(meta_full)
         body_sizer.Add(self.meta_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, pad)
 
@@ -394,7 +386,7 @@ class PreviewDialog(wx.Dialog):
                 style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE,
             )
             self.warn_label.SetFont(_font(8.5))
-            self.warn_label.SetForegroundColour(_colour(WARN))
+            self.warn_label.SetForegroundColour(_colour(theme.status_colours()["warn"]))
             self.warn_label.SetToolTip(warn_full)
             body_sizer.Add(
                 self.warn_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, d(5)
@@ -422,7 +414,7 @@ class PreviewDialog(wx.Dialog):
 
         hint = wx.StaticText(body, label="Scroll to zoom, drag to pan, double-click to fit.")
         hint.SetFont(_font(9))
-        hint.SetForegroundColour(_colour(TEXT_MUTED))
+        hint.SetForegroundColour(_colour(theme.system(wx.SYS_COLOUR_GRAYTEXT)))
         tools.Add(hint, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(10))
         tools.AddStretchSpacer(1)
 
@@ -449,7 +441,7 @@ class PreviewDialog(wx.Dialog):
 
     def _add_canvas_page(self, title: str, scene: Scene) -> PreviewCanvas:
         page = wx.Panel(self.notebook)
-        page.SetBackgroundColour(_colour(scene.background))
+        page.SetBackgroundColour(_colour(theme.canvas_colour(scene.background)))
         canvas = PreviewCanvas(page, scene)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(canvas, 1, wx.EXPAND)

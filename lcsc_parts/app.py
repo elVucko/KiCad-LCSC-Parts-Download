@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import contextlib
 import ctypes
@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 import wx
 
-from . import PLUGIN_IDENTIFIER, PLUGIN_NAME, PLUGIN_VERSION
+from . import PLUGIN_IDENTIFIER, PLUGIN_NAME, PLUGIN_VERSION, theme
 from .bootstrap import install_stream_guards, log_crash
 from .instance_lock import PluginInstanceLock
 from .core import (
@@ -27,6 +27,7 @@ from .core import (
     collect_output_summary,
     default_library_dir,
     is_within_project,
+    library_status,
     make_project_portable,
     parse_lcsc_ids,
     query_board_context,
@@ -42,12 +43,6 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 PLUGIN_DIR = PACKAGE_DIR.parent
 ICONS_DIR = PLUGIN_DIR / "icons"
 
-NAVY = "#0F172A"
-ACCENT = "#14B8A6"
-ACCENT_TEXT = "#0F766E"
-BODY_BG = "#F3F5FA"
-CARD_BG = "#FFFFFF"
-CARD_BORDER = "#D7DEE8"
 TEXT = "#0F172A"
 TEXT_BODY = "#334155"
 TEXT_MUTED = "#64748B"
@@ -55,7 +50,6 @@ SUCCESS = "#047857"
 DANGER = "#B91C1C"
 WARN = "#B45309"
 BUSY = "#1D4ED8"
-LOG_BG = "#0B1220"
 LOG_TS = "#64748B"
 LOG_COLOURS = {
     "info": "#CBD5E1",
@@ -111,44 +105,16 @@ def _enable(ctrl: wx.Window, flag: bool) -> None:
         ctrl.Enable(flag)
 
 
-class _CardPanel(wx.Panel):
-    def __init__(self, parent: wx.Window, *, bg: str, border: str, radius: int = 8):
-        super().__init__(parent, style=wx.TAB_TRAVERSAL)
-        self._bg = _colour(bg)
-        self._border = _colour(border)
-        self._radius = int(radius)
-        self._border_width = max(1, self.FromDIP(1))
-        self.SetBackgroundColour(self._bg)
-        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_SIZE, self._on_size)
-
-    def _on_size(self, event: wx.SizeEvent) -> None:
-        event.Skip()
-        self.Refresh()
-
-    def _on_paint(self, event: wx.PaintEvent) -> None:
-        try:
-            dc = wx.AutoBufferedPaintDC(self)
-            dc.SetBackground(wx.Brush(self._bg))
-            dc.Clear()
-            width, height = self.GetClientSize()
-            if width < 2 or height < 2:
-                return
-            bw = int(self._border_width)
-            dc.SetPen(wx.Pen(self._border, bw))
-            dc.SetBrush(wx.TRANSPARENT_BRUSH)
-            half = bw // 2
-            rect_w = max(1, int(width) - bw)
-            rect_h = max(1, int(height) - bw)
-            radius = int(self._radius)
-            if radius > 0:
-                dc.DrawRoundedRectangle(half, half, rect_w, rect_h, radius)
-            else:
-                dc.DrawRectangle(half, half, rect_w, rect_h)
-        except Exception:
-            # Never raise here: KiCad does not read our stderr.
-            log_crash("Error while painting a card panel:\n" + traceback.format_exc())
+def _apply_theme() -> None:
+    global TEXT, TEXT_BODY, TEXT_MUTED, SUCCESS, DANGER, WARN, BUSY, LOG_TS
+    TEXT = TEXT_BODY = theme.system(wx.SYS_COLOUR_WINDOWTEXT)
+    TEXT_MUTED = LOG_TS = theme.system(wx.SYS_COLOUR_GRAYTEXT)
+    colours = theme.status_colours()
+    SUCCESS, DANGER, WARN, BUSY = (colours[k] for k in ("ok", "error", "warn", "busy"))
+    for key in LOG_COLOURS:
+        LOG_COLOURS[key] = colours.get(key, TEXT)
+    for key in STATUS_COLOURS:
+        STATUS_COLOURS[key] = colours.get(key, TEXT_MUTED)
 
 
 class _LogBridge(logging.Handler):
@@ -234,10 +200,10 @@ class MainDialog(wx.Dialog):
         self.Bind(wx.EVT_CLOSE, self._on_close)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
 
-        self.SetBackgroundColour(_colour(BODY_BG))
         self.SetMinSize(self.FromDIP(wx.Size(680, 600)))
         self.SetSize(self.FromDIP(wx.Size(760, 680)))
         self._apply_window_icons()
+        _apply_theme()
         self._build_ui(kicad_caption)
         self._load_settings()
         self._on_ids_changed()
@@ -292,86 +258,21 @@ class MainDialog(wx.Dialog):
         except Exception:
             log_crash("Could not set window icons:\n" + traceback.format_exc())
 
-    def _load_header_bitmap(self) -> wx.Bitmap | None:
-        path = ICONS_DIR / "app_icon_64.png"
-        if not path.is_file():
-            return None
-        try:
-            image = wx.Image(str(path), wx.BITMAP_TYPE_PNG)
-            if not image.IsOk():
-                return None
-            size = self.FromDIP(44)
-            image = image.Scale(size, size, wx.IMAGE_QUALITY_HIGH)
-            return wx.Bitmap(image)
-        except Exception:
-            return None
-
     def _build_ui(self, kicad_caption: str) -> None:
         d = self.FromDIP
         root = wx.BoxSizer(wx.VERTICAL)
 
-        header = wx.Panel(self)
-        header.SetBackgroundColour(_colour(NAVY))
-        header_sizer = wx.BoxSizer(wx.HORIZONTAL)
-
-        bitmap = self._load_header_bitmap()
-        if bitmap is not None:
-            header_sizer.Add(
-                wx.StaticBitmap(header, bitmap=bitmap),
-                0,
-                wx.ALIGN_CENTER_VERTICAL | wx.RIGHT,
-                d(14),
-            )
-
-        titles = wx.BoxSizer(wx.VERTICAL)
-        title = wx.StaticText(header, label=PLUGIN_NAME)
-        title.SetFont(_font(17, bold=True))
-        title.SetForegroundColour(_colour("#FFFFFF"))
-        subtitle = wx.StaticText(
-            header, label="LCSC to KiCad symbol, footprint && 3D model"
-        )
-        subtitle.SetFont(_font(9.5))
-        subtitle.SetForegroundColour(_colour("#94A3B8"))
-        titles.Add(title, 0)
-        titles.Add(subtitle, 0, wx.TOP, d(2))
-        header_sizer.Add(titles, 1, wx.ALIGN_CENTER_VERTICAL)
-
-        meta = wx.BoxSizer(wx.VERTICAL)
-        env_label = wx.StaticText(header, label=f"{kicad_caption}  |  v{PLUGIN_VERSION}")
-        env_label.SetFont(_font(9))
-        env_label.SetForegroundColour(_colour("#94A3B8"))
-        meta.Add(env_label, 0, wx.ALIGN_RIGHT)
-        header_sizer.Add(meta, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(14))
-
-        header_wrap = wx.BoxSizer(wx.VERTICAL)
-        header_wrap.Add(header_sizer, 0, wx.EXPAND | wx.ALL, d(14))
-        header.SetSizer(header_wrap)
-        root.Add(header, 0, wx.EXPAND)
-
-        accent = wx.Panel(self)
-        accent.SetBackgroundColour(_colour(ACCENT))
-        accent.SetMinSize(wx.Size(-1, d(4)))
-        root.Add(accent, 0, wx.EXPAND)
-
         body = wx.Panel(self)
-        body.SetBackgroundColour(_colour(BODY_BG))
         self.body = body
         content = wx.BoxSizer(wx.VERTICAL)
         pad = d(12)
 
-        self.id_card = _CardPanel(body, bg=CARD_BG, border=CARD_BORDER, radius=d(8))
-        id_sizer = wx.BoxSizer(wx.VERTICAL)
+        id_sizer = wx.StaticBoxSizer(wx.VERTICAL, body, "LCSC part numbers")
+        self.id_card = id_sizer.GetStaticBox()
 
-        id_row = wx.BoxSizer(wx.HORIZONTAL)
-        id_title = wx.StaticText(self.id_card, label="LCSC part number(s)")
-        id_title.SetFont(_font(10, bold=True))
-        id_title.SetForegroundColour(_colour(TEXT))
-        id_row.Add(id_title, 0, wx.ALIGN_CENTER_VERTICAL)
-        id_row.AddStretchSpacer(1)
         self.id_state_label = wx.StaticText(self.id_card, label="")
         self.id_state_label.SetFont(_font(9))
-        id_row.Add(self.id_state_label, 0, wx.ALIGN_CENTER_VERTICAL)
-        id_sizer.Add(id_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, pad)
+        id_sizer.Add(self.id_state_label, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT, pad)
 
         self.id_input = wx.TextCtrl(self.id_card, style=wx.TE_PROCESS_ENTER)
         self.id_input.SetFont(_font(11.5))
@@ -385,23 +286,13 @@ class MainDialog(wx.Dialog):
         self.id_input.Bind(wx.EVT_TEXT_ENTER, self._on_download)
         id_sizer.Add(self.id_input, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, d(7))
 
-        id_hint = wx.StaticText(
-            self.id_card,
-            label="Enter one or more LCSC IDs (C + digits), separated by commas or spaces. Press Enter to start.",
-        )
-        id_hint.SetFont(_font(8.5))
-        id_hint.SetForegroundColour(_colour(TEXT_MUTED))
-        id_sizer.Add(id_hint, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, d(6))
-        id_sizer.AddSpacer(pad)
-        self.id_card.SetSizer(id_sizer)
-        content.Add(self.id_card, 0, wx.EXPAND)
+        self.library_label = wx.StaticText(self.id_card, label="")
+        self.library_label.SetFont(_font(9))
+        id_sizer.Add(self.library_label, 0, wx.EXPAND | wx.ALL, d(8))
+        content.Add(id_sizer, 0, wx.EXPAND)
 
-        self.dest_card = _CardPanel(body, bg=CARD_BG, border=CARD_BORDER, radius=d(8))
-        dest_sizer = wx.BoxSizer(wx.VERTICAL)
-        dest_title = wx.StaticText(self.dest_card, label="DOWNLOAD DESTINATION")
-        dest_title.SetFont(_font(8.5, bold=True))
-        dest_title.SetForegroundColour(_colour(ACCENT_TEXT))
-        dest_sizer.Add(dest_title, 0, wx.LEFT | wx.RIGHT | wx.TOP, pad)
+        dest_sizer = wx.StaticBoxSizer(wx.VERTICAL, body, "Destination")
+        self.dest_card = dest_sizer.GetStaticBox()
 
         grid = wx.GridBagSizer(d(6), d(8))
         self.rb_default = wx.RadioButton(
@@ -485,8 +376,7 @@ class MainDialog(wx.Dialog):
         grid.AddGrowableCol(1, 1)
         dest_sizer.Add(grid, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, d(10))
         dest_sizer.AddSpacer(pad)
-        self.dest_card.SetSizer(dest_sizer)
-        content.Add(self.dest_card, 0, wx.EXPAND | wx.TOP, d(10))
+        content.Add(dest_sizer, 0, wx.EXPAND | wx.TOP, d(10))
 
         actions = wx.BoxSizer(wx.HORIZONTAL)
         self.download_btn = wx.Button(body, label="Download")
@@ -529,33 +419,33 @@ class MainDialog(wx.Dialog):
         self.gauge.Hide()
         content.Add(self.gauge, 0, wx.EXPAND | wx.TOP, d(8))
 
-        log_title = wx.StaticText(body, label="ACTIVITY LOG")
-        log_title.SetFont(_font(8.5, bold=True))
-        log_title.SetForegroundColour(_colour(ACCENT_TEXT))
-        content.Add(log_title, 0, wx.LEFT | wx.TOP, d(12))
-
-        self.log_card = _CardPanel(body, bg=LOG_BG, border="#1E293B", radius=d(8))
-        log_sizer = wx.BoxSizer(wx.VERTICAL)
         self.log = wx.TextCtrl(
-            self.log_card,
+            body,
             value="",
-            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2 | wx.BORDER_NONE,
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
         )
-        self.log.SetBackgroundColour(_colour(LOG_BG))
-        self.log.SetForegroundColour(_colour(LOG_COLOURS["info"]))
         self.log.SetFont(_mono_font(9.5))
         self.log.SetMinSize(wx.Size(-1, d(150)))
         self.log.SetToolTip("Download log. Right-click to copy text.")
-        log_sizer.Add(self.log, 1, wx.EXPAND | wx.ALL, d(6))
-        self.log_card.SetSizer(log_sizer)
-        content.Add(self.log_card, 1, wx.EXPAND | wx.TOP, d(6))
+        content.Add(self.log, 1, wx.EXPAND | wx.TOP, d(10))
 
         self.status_label = wx.StaticText(
             body, label="Ready", style=wx.ST_ELLIPSIZE_MIDDLE | wx.ST_NO_AUTORESIZE
         )
         self.status_label.SetFont(_font(9.5, bold=True))
         self.status_label.SetForegroundColour(_colour(STATUS_COLOURS["idle"]))
-        content.Add(self.status_label, 0, wx.EXPAND | wx.TOP, d(8))
+        status_row = wx.BoxSizer(wx.HORIZONTAL)
+        status_row.Add(self.status_label, 1, wx.ALIGN_CENTER_VERTICAL)
+        self.dark_cb = wx.CheckBox(body, label="Dark theme")
+        self.dark_cb.SetValue(theme.dark_requested())
+        self.dark_cb.SetToolTip("Takes effect the next time you open LCSC.")
+        self.dark_cb.Bind(wx.EVT_CHECKBOX, self._on_dark_changed)
+        status_row.Add(self.dark_cb, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(10))
+        version_label = wx.StaticText(body, label=f"{kicad_caption}  |  v{PLUGIN_VERSION}")
+        version_label.SetFont(_font(9))
+        version_label.SetForegroundColour(_colour(TEXT_MUTED))
+        status_row.Add(version_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(10))
+        content.Add(status_row, 0, wx.EXPAND | wx.TOP, d(8))
 
         body_wrap = wx.BoxSizer(wx.VERTICAL)
         body_wrap.Add(content, 1, wx.EXPAND | wx.ALL, d(14))
@@ -572,7 +462,6 @@ class MainDialog(wx.Dialog):
             self.rb_custom.SetValue(True)
         else:
             self.rb_default.SetValue(True)
-        # Keep the user's choice while the checkbox does not apply.
         self._relative_pref = bool(settings.relative_3d)
         self.project_relative_cb.SetValue(self._relative_pref)
 
@@ -654,11 +543,33 @@ class MainDialog(wx.Dialog):
             )
         return self.default_dir, None
 
+    def _update_library_status(self) -> None:
+        ids, _ = parse_lcsc_ids(self.id_input.GetValue())
+        folder, _ = self._current_library_dir()
+        text, colour = "", TEXT_MUTED
+        if ids and folder is not None:
+            states = library_status(Path(folder), ids)
+            names = {"new": "not in library", "present": "already in library",
+                     "incomplete": "incomplete, footprint missing"}
+            if len(ids) <= 3:
+                text = "    ".join(f"{i}: {names[states[i]]}" for i in ids)
+            else:
+                text = ", ".join(
+                    f"{n} {names[k]}" for k in names
+                    if (n := list(states.values()).count(k))
+                )
+            if "incomplete" in states.values():
+                text += "  (enable replacing to repair)"
+                colour = WARN
+        self.library_label.SetLabel(text)
+        self.library_label.SetForegroundColour(_colour(colour))
+        self.library_label.SetToolTip(text)
+
     def _refresh_ui(self) -> None:
+        self._update_library_status()
         busy = self._busy
         custom_active = self._using_custom_folder()
         _enable(self.id_input, not busy)
-        # Radios stay enabled: disabling the selected one makes wxMSW pick another.
         _enable(self.custom_path_ctrl, not busy and custom_active)
         _enable(self.browse_btn, not busy and custom_active)
 
@@ -750,6 +661,10 @@ class MainDialog(wx.Dialog):
         library_dir, error = self._current_library_dir()
         if error is None and library_dir is not None:
             self._set_status(f"Destination: {library_dir}", "idle")
+
+    def _on_dark_changed(self, event: wx.CommandEvent) -> None:
+        theme.set_dark_requested(self.dark_cb.GetValue())
+        self._append_log_ui("Close and reopen LCSC to change the theme.", "warn")
 
     def _on_relative_changed(self, event: wx.CommandEvent) -> None:
         self._relative_pref = bool(self.project_relative_cb.GetValue())
@@ -1269,7 +1184,6 @@ class MainDialog(wx.Dialog):
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Keep this first, or writing to stdout/stderr can hang the window.
     install_stream_guards()
 
     if sys.platform == "win32":
@@ -1279,7 +1193,9 @@ def main(argv: list[str] | None = None) -> int:
             log_crash("Could not set the taskbar identity:\n" + traceback.format_exc())
 
     try:
+        theme.prepare()
         app = wx.App(False)
+        theme.apply(app)
     except Exception:
         log_crash("Could not create the wx application:\n" + traceback.format_exc())
         return 1

@@ -93,7 +93,6 @@ def install_stream_guards() -> None:
     sys.__stderr__ = sink  # type: ignore[assignment]
 
     if not _installed:
-        # Native libraries write to fd 1 and 2 directly.
         try:
             devnull_fd = os.open(os.devnull, os.O_WRONLY)
             try:
