@@ -36,6 +36,8 @@ from .core import (
 )
 from .preview import PartPreview, fetch_part_preview
 from .preview_ui import PreviewDialog
+from .settings_ui import SUPPLIER_FIELDS, SupplierSettingsDialog, settings_bitmap
+from .supplier_parts import enrich_symbols, providers
 
 _log = logging.getLogger("lcsc_parts")
 
@@ -219,6 +221,7 @@ class MainDialog(wx.Dialog):
         self._kicad_gone = False
         self._modal_open = False
         self._preview_dialog: PreviewDialog | None = None
+        self._settings_dialog: SupplierSettingsDialog | None = None
         self._monitor = None
         if kicad is not None:
             from .kicad_monitor import KiCadMonitor
@@ -237,6 +240,8 @@ class MainDialog(wx.Dialog):
             )
         elif self._preview_dialog is not None:
             self._preview_dialog.cancel()
+        elif self._settings_dialog is not None:
+            self._settings_dialog.EndModal(wx.ID_CANCEL)
         elif not self._modal_open:
             self.Close()
 
@@ -286,9 +291,14 @@ class MainDialog(wx.Dialog):
         self.id_input.Bind(wx.EVT_TEXT_ENTER, self._on_download)
         id_sizer.Add(self.id_input, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, d(7))
 
-        self.library_label = wx.StaticText(self.id_card, label="")
-        self.library_label.SetFont(_font(9))
-        id_sizer.Add(self.library_label, 0, wx.EXPAND | wx.ALL, d(8))
+        self.library_label = wx.StaticText(self.id_card, label="Library status")
+        self.library_label.SetFont(_font(10, bold=True))
+        id_sizer.Add(self.library_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, d(8))
+        self.library_status_panel = wx.Panel(self.id_card)
+        self.library_status_rows = wx.BoxSizer(wx.VERTICAL)
+        self.library_status_panel.SetSizer(self.library_status_rows)
+        self._library_status_rendered = None
+        id_sizer.Add(self.library_status_panel, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, d(8))
         content.Add(id_sizer, 0, wx.EXPAND)
 
         dest_sizer = wx.StaticBoxSizer(wx.VERTICAL, body, "Destination")
@@ -436,6 +446,11 @@ class MainDialog(wx.Dialog):
         self.status_label.SetForegroundColour(_colour(STATUS_COLOURS["idle"]))
         status_row = wx.BoxSizer(wx.HORIZONTAL)
         status_row.Add(self.status_label, 1, wx.ALIGN_CENTER_VERTICAL)
+        self.settings_btn = wx.BitmapButton(body, bitmap=settings_bitmap(d(20), _colour(TEXT_BODY).GetAsString(wx.C2S_HTML_SYNTAX)))
+        self.settings_btn.SetToolTip("Settings")
+        self.settings_btn.SetName("Settings")
+        self.settings_btn.Bind(wx.EVT_BUTTON, self._on_settings)
+        status_row.Add(self.settings_btn, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(10))
         self.dark_cb = wx.CheckBox(body, label="Dark theme")
         self.dark_cb.SetValue(theme.dark_requested())
         self.dark_cb.SetToolTip("Takes effect the next time you open LCSC.")
@@ -457,6 +472,7 @@ class MainDialog(wx.Dialog):
 
     def _load_settings(self) -> None:
         settings = self.settings_store.load()
+        self._supplier = {name: getattr(settings, name) for name in SUPPLIER_FIELDS}
         self.custom_path_ctrl.ChangeValue(settings.custom_folder)
         if settings.use_custom_folder:
             self.rb_custom.SetValue(True)
@@ -470,10 +486,31 @@ class MainDialog(wx.Dialog):
             use_custom_folder=self._using_custom_folder(),
             custom_folder=self.custom_path_ctrl.GetValue().strip(),
             relative_3d=self._relative_pref,
+            **self._supplier,
         )
 
     def _save_settings(self) -> None:
         self.settings_store.save(self._current_settings())
+
+    def _on_settings(self, _event: wx.CommandEvent) -> None:
+        if self._busy:
+            return
+        dialog = SupplierSettingsDialog(self, self._current_settings())
+        self._modal_open = True
+        self._settings_dialog = dialog
+        try:
+            if dialog.ShowModal() == wx.ID_OK:
+                previous = self._supplier
+                self._supplier = dialog.values()
+                if not self.settings_store.save(self._current_settings()):
+                    self._supplier = previous
+                    wx.MessageBox("Could not save settings.", "Settings", wx.OK | wx.ICON_WARNING, self)
+        finally:
+            self._settings_dialog = None
+            self._modal_open = False
+            dialog.Destroy()
+            if self._kicad_gone:
+                wx.CallAfter(self.Close)
 
     def _post_log(self, text: str, level: str = "info") -> None:
         wx.CallAfter(self._append_log_ui, text, level)
@@ -546,24 +583,37 @@ class MainDialog(wx.Dialog):
     def _update_library_status(self) -> None:
         ids, _ = parse_lcsc_ids(self.id_input.GetValue())
         folder, _ = self._current_library_dir()
-        text, colour = "", TEXT_MUTED
+        rows = [("Enter an LCSC ID to check.", TEXT_MUTED)]
+        if ids and folder is None:
+            rows = [("Select a destination folder to check.", TEXT_MUTED)]
         if ids and folder is not None:
             states = library_status(Path(folder), ids)
-            names = {"new": "not in library", "present": "already in library",
-                     "incomplete": "incomplete, footprint missing"}
+            names = {"new": "NOT IN LIBRARY", "present": "ALREADY IN LIBRARY",
+                     "incomplete": "INCOMPLETE — footprint missing"}
+            colours = {"new": BUSY, "present": SUCCESS, "incomplete": WARN}
             if len(ids) <= 3:
-                text = "    ".join(f"{i}: {names[states[i]]}" for i in ids)
+                rows = [(f"{i}  •  {names[states[i]]}", colours[states[i]]) for i in ids]
             else:
-                text = ", ".join(
-                    f"{n} {names[k]}" for k in names
+                rows = [
+                    (f"{n}  •  {names[k]}", colours[k]) for k in names
                     if (n := list(states.values()).count(k))
-                )
+                ]
             if "incomplete" in states.values():
-                text += "  (enable replacing to repair)"
-                colour = WARN
-        self.library_label.SetLabel(text)
-        self.library_label.SetForegroundColour(_colour(colour))
-        self.library_label.SetToolTip(text)
+                rows.append(("Enable replacing to repair incomplete parts.", WARN))
+        rendered = tuple(rows)
+        if rendered == self._library_status_rendered:
+            return
+        self._library_status_rendered = rendered
+        self.library_status_rows.Clear(delete_windows=True)
+        for text, colour in rows:
+            label = wx.StaticText(self.library_status_panel, label=text)
+            label.SetFont(_font(10, bold=True))
+            label.SetForegroundColour(_colour(colour))
+            self.library_status_rows.Add(label, 0, wx.TOP, self.FromDIP(2))
+        self.library_status_panel.SetToolTip("\n".join(text for text, _ in rows))
+        self.library_status_panel.Layout()
+        self.body.Layout()
+        self.Layout()
 
     def _refresh_ui(self) -> None:
         self._update_library_status()
@@ -586,6 +636,7 @@ class MainDialog(wx.Dialog):
             self.project_relative_cb.SetToolTip(tip)
 
         _enable(self.overwrite_cb, not busy)
+        _enable(self.settings_btn, not busy)
         _enable(self.download_btn, not busy and self._ids_valid and error is None)
         _enable(self.preview_btn, not busy and self._ids_valid)
         _enable(self.open_btn, not busy and library_dir is not None and library_dir.is_dir())
@@ -759,6 +810,7 @@ class MainDialog(wx.Dialog):
         self._post_log("------------------------------------------------------------", "debug")
         self._post_log(f"Starting download: {', '.join(ids)}", "info")
 
+        self._current_supplier_settings = self._current_settings()
         self._worker = threading.Thread(
             target=self._download_worker,
             args=(
@@ -801,6 +853,14 @@ class MainDialog(wx.Dialog):
                         cancel_event=cancel_event,
                         process_callback=self._set_download_process,
                     )
+                    try:
+                        completed = list(outcome.created or {}) + list(outcome.skipped_ids or [])
+                        active = providers(self._current_supplier_settings)
+                        enrich_symbols(outcome.symbol_lib, completed, active,
+                                       self._post_log, cancel_event.is_set)
+                    except Exception:
+                        log_crash("Distributor lookup failed:\n" + traceback.format_exc())
+                        self._post_log("Could not update distributor fields. CAD files were kept.", "warn")
                 except DownloadPreflightError as exc:
                     outcome = DownloadOutcome(
                         ids=list(ids), library_dir=library_dir, returncode=1, error=str(exc)

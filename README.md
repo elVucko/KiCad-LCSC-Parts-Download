@@ -19,6 +19,7 @@ Tested on Windows x64 and Linux Mint (KiCad 10). macOS has not been verified yet
 
 ## Features
 
+- Optionally add Mouser, DigiKey, and Farnell part numbers to downloaded symbols.
 - Shows whether an entered part is already in the selected library, not there yet, or incomplete.
 - Optional dark theme (applied the next time the plugin is opened).
 - Preview the 2D symbol and footprint of the first entered LCSC ID before downloading. Scroll to zoom, drag to pan, and double-click (or select **Fit view**) to fit the drawing. Multi-unit symbols have one tab per unit. The preview uses a temporary folder and does not change your libraries, project tables, or settings.
@@ -76,6 +77,18 @@ See the [KiCad IPC add-on documentation](https://dev-docs.kicad.org/en/apis-and-
 6. Select **Download**. Use **Open folder** to view the destination.
 
 The project destination is available for a saved project. It is `<project folder>/libs/easyeda`. Project-relative 3D paths are available only when the selected destination is inside the open project. With that option disabled, existing 3D model paths are left unchanged. If a project library table already uses the `easyeda` nickname for another library, the plugin stops and asks you to resolve that conflict instead of replacing the entry.
+
+## Distributor part numbers
+
+Open **Settings** (the gear button), enter your own API keys, and tick the distributors to write. **Test connection** checks a key.
+
+| Distributor | Where to get a key | Symbol field |
+|---|---|---|
+| Mouser | [Search API](https://www.mouser.com/api-search/) | `Mouser Part Number` |
+| DigiKey | [Developer portal](https://developer.digikey.com/): production app with Product Information V4 | `DigiKey Part Number` |
+| Farnell / element14 | [Partner portal](https://partner.element14.com/) | `Farnell Part Number` |
+
+A number is written only when the manufacturer part number matches exactly and the manufacturer agrees. Existing values are kept. To fill fields for a part you already have, enter its LCSC ID and select **Download** again. Keys are stored unencrypted in the plugin settings file on your computer.
 
 ## Output
 

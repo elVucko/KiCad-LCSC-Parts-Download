@@ -291,6 +291,13 @@ class AppSettings:
     use_custom_folder: bool = False
     custom_folder: str = ""
     relative_3d: bool = True
+    mouser_enabled: bool = True
+    mouser_api_key: str = ""
+    digikey_enabled: bool = True
+    digikey_client_id: str = ""
+    digikey_client_secret: str = ""
+    farnell_enabled: bool = True
+    farnell_api_key: str = ""
 
 
 class SettingsStore:
@@ -329,10 +336,20 @@ class SettingsStore:
         if not isinstance(data, dict):
             return AppSettings()
         custom_folder = data.get("custom_folder", "")
+        def text_setting(name: str) -> str:
+            value = data.get(name, "")
+            return value if isinstance(value, str) else ""
         return AppSettings(
             use_custom_folder=bool(data.get("use_custom_folder", False)),
             custom_folder=custom_folder if isinstance(custom_folder, str) else "",
             relative_3d=bool(data.get("relative_3d", True)),
+            mouser_enabled=bool(data.get("mouser_enabled", True)),
+            digikey_enabled=bool(data.get("digikey_enabled", True)),
+            farnell_enabled=bool(data.get("farnell_enabled", True)),
+            farnell_api_key=text_setting("farnell_api_key"),
+            mouser_api_key=text_setting("mouser_api_key"),
+            digikey_client_id=text_setting("digikey_client_id"),
+            digikey_client_secret=text_setting("digikey_client_secret"),
         )
 
     def save(self, settings: AppSettings) -> bool:
