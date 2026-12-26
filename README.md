@@ -17,11 +17,16 @@ Tested on Windows x64 and Linux Mint (KiCad 10). macOS has not been verified yet
 | <img src="docs/images/preview-symbol-light.png" alt="Symbol preview, light theme" width="420"> | <img src="docs/images/preview-symbol-dark.png" alt="Symbol preview, dark theme" width="420"> |
 | <img src="docs/images/preview-footprint-light.png" alt="Footprint preview, light theme" width="420"> | <img src="docs/images/preview-footprint-dark.png" alt="Footprint preview, dark theme" width="420"> |
 
+### Library Manager
+
+<p align="center">
+  <img src="docs/images/library-manager.png" alt="Library Manager with component prices from distributors" width="860">
+</p>
+
 ## Features
 
 - **Library Manager** lists the parts in the selected library with their footprint and 3D model links, quantities, and totals. Double-click a row for price details.
 - After **Download**, prices per piece are shown in the log and in Library Manager. They are not written to symbols.
-- Requests are spaced to respect distributor limits, so updating many parts takes a few minutes. Most APIs also have a daily limit (often 1000 requests).
 - **Prices:** LCSC and JLCPCB need no keys; they are read from the public LCSC website and an undocumented JLCPCB address, so they may stop working when those sites change. Mouser, DigiKey, and Farnell (GBP) use your API keys.
 - **Delete** removes symbols after confirmation and keeps a ZIP backup in `.lcsc-manager-backups`.
 - **Compare** checks a symbol or footprint with the downloaded version. Manager data is stored in `lcsc_manager.json` beside the library.
@@ -95,6 +100,20 @@ Open **Settings** (the gear button), enter your own API keys, and tick the distr
 | Farnell / element14 | [Partner portal](https://partner.element14.com/) | `Farnell Part Number` |
 
 A number is written only when the manufacturer part number matches exactly and the manufacturer agrees. Existing values are kept. To fill fields for a part you already have, enter its LCSC ID and select **Download** again. Keys are stored unencrypted in the plugin settings file on your computer.
+
+## API limits
+
+Distributors limit how many requests you can send. The plugin spaces its requests and, when a limit is reached, waits and retries once or stops asking that distributor. The other distributors continue.
+
+| Distributor | Per minute | Per day | Pause between requests |
+|---|---|---|---|
+| Mouser | 30 | 1000 | 2.1 s |
+| DigiKey | 120 | 1000 | 0.55 s |
+| Farnell / element14 | 2 per second | 1000 | 0.55 s |
+| LCSC | not published | not published | 1 s |
+| JLCPCB | not published | not published | 1 s |
+
+Limits are indicative and can differ between accounts and change over time, so check your distributor account. A part can need two requests (part number lookup and price). Updating 100 parts for the first time can take about 7 minutes because of the Mouser limit.
 
 ## Output
 
