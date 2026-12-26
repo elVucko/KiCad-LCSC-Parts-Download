@@ -36,6 +36,9 @@ from .core import (
 )
 from .preview import PartPreview, fetch_part_preview
 from .preview_ui import PreviewDialog
+from .library_manager import read_state, record_downloads, save_state, scan_library
+from .library_prices import price_line, update_prices
+from .library_manager_ui import LibraryManagerDialog
 from .settings_ui import SUPPLIER_FIELDS, SupplierSettingsDialog, settings_bitmap
 from .supplier_parts import enrich_symbols, providers
 
@@ -222,6 +225,7 @@ class MainDialog(wx.Dialog):
         self._modal_open = False
         self._preview_dialog: PreviewDialog | None = None
         self._settings_dialog: SupplierSettingsDialog | None = None
+        self._library_dialog: LibraryManagerDialog | None = None
         self._monitor = None
         if kicad is not None:
             from .kicad_monitor import KiCadMonitor
@@ -238,10 +242,20 @@ class MainDialog(wx.Dialog):
             self._append_log_ui(
                 f"KiCad was closed. The window will close after the {what}.", "warn"
             )
-        elif self._preview_dialog is not None:
-            self._preview_dialog.cancel()
-        elif self._settings_dialog is not None:
-            self._settings_dialog.EndModal(wx.ID_CANCEL)
+        else:
+            self._close_after_dialogs()
+
+    def _close_after_dialogs(self) -> None:
+        if not self or self._closing:
+            return
+        modal = [w for w in wx.GetTopLevelWindows()
+                 if w is not self and isinstance(w, wx.Dialog) and w.IsModal()]
+        if modal:
+            if modal[-1] is self._preview_dialog:
+                self._preview_dialog.cancel()
+            else:
+                modal[-1].EndModal(wx.ID_CANCEL)
+            wx.CallLater(100, self._close_after_dialogs)
         elif not self._modal_open:
             self.Close()
 
@@ -264,12 +278,28 @@ class MainDialog(wx.Dialog):
             log_crash("Could not set window icons:\n" + traceback.format_exc())
 
     def _build_ui(self, kicad_caption: str) -> None:
-        d = self.FromDIP
+        self._kicad_caption = kicad_caption
         root = wx.BoxSizer(wx.VERTICAL)
 
         body = wx.Panel(self)
         self.body = body
         content = wx.BoxSizer(wx.VERTICAL)
+
+        self._build_id_box(body, content)
+        self._build_destination_box(body, content)
+        self._build_actions(body, content)
+        self._build_log(body, content)
+        self._build_status_row(body, content)
+        body_wrap = wx.BoxSizer(wx.VERTICAL)
+        body_wrap.Add(content, 1, wx.EXPAND | wx.ALL, self.FromDIP(14))
+        body.SetSizer(body_wrap)
+        root.Add(body, 1, wx.EXPAND)
+
+        self.SetSizer(root)
+        self.Layout()
+
+    def _build_id_box(self, body: wx.Panel, content: wx.BoxSizer) -> None:
+        d = self.FromDIP
         pad = d(12)
 
         id_sizer = wx.StaticBoxSizer(wx.VERTICAL, body, "LCSC part numbers")
@@ -300,6 +330,10 @@ class MainDialog(wx.Dialog):
         self._library_status_rendered = None
         id_sizer.Add(self.library_status_panel, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, d(8))
         content.Add(id_sizer, 0, wx.EXPAND)
+
+    def _build_destination_box(self, body: wx.Panel, content: wx.BoxSizer) -> None:
+        d = self.FromDIP
+        pad = d(12)
 
         dest_sizer = wx.StaticBoxSizer(wx.VERTICAL, body, "Destination")
         self.dest_card = dest_sizer.GetStaticBox()
@@ -388,41 +422,56 @@ class MainDialog(wx.Dialog):
         dest_sizer.AddSpacer(pad)
         content.Add(dest_sizer, 0, wx.EXPAND | wx.TOP, d(10))
 
+    def _build_actions(self, body: wx.Panel, content: wx.BoxSizer) -> None:
+        d = self.FromDIP
+
         actions = wx.BoxSizer(wx.HORIZONTAL)
-        self.download_btn = wx.Button(body, label="Download")
+        part_box = wx.StaticBoxSizer(wx.HORIZONTAL, body, "Part")
+        library_box = wx.StaticBoxSizer(wx.HORIZONTAL, body, "Library")
+        part, library = part_box.GetStaticBox(), library_box.GetStaticBox()
+        self.download_btn = wx.Button(part, label="Download")
         self.download_btn.SetFont(_font(10.5, bold=True))
-        self.download_btn.SetMinSize(wx.Size(d(150), d(38)))
+        self.download_btn.SetMinSize(wx.Size(d(130), d(34)))
         self.download_btn.SetToolTip("Download the part(s) into the selected destination folder.")
         self.download_btn.Bind(wx.EVT_BUTTON, self._on_download)
-        actions.Add(self.download_btn, 0, wx.ALIGN_CENTER_VERTICAL)
+        part_box.Add(self.download_btn, 0, wx.ALL, d(4))
 
-        self.preview_btn = wx.Button(body, label="Preview")
-        self.preview_btn.SetMinSize(wx.Size(d(110), d(38)))
+        self.preview_btn = wx.Button(part, label="Preview")
+        self.preview_btn.SetMinSize(wx.Size(d(110), d(34)))
         self.preview_btn.SetToolTip(
             "Show the symbol and footprint of the first entered LCSC ID without saving anything."
         )
         self.preview_btn.Bind(wx.EVT_BUTTON, self._on_preview)
-        actions.Add(self.preview_btn, 0, wx.LEFT | wx.ALIGN_CENTER_VERTICAL, d(8))
+        part_box.Add(self.preview_btn, 0, wx.ALL, d(4))
 
-        self.open_btn = wx.Button(body, label="Open folder")
-        self.open_btn.SetMinSize(wx.Size(d(120), d(38)))
+        self.open_btn = wx.Button(library, label="Open folder")
+        self.open_btn.SetMinSize(wx.Size(d(120), d(34)))
         self.open_btn.SetToolTip("Open the destination folder in the file manager.")
         self.open_btn.Bind(wx.EVT_BUTTON, self._on_open_folder)
-        actions.Add(self.open_btn, 0, wx.LEFT | wx.ALIGN_CENTER_VERTICAL, d(8))
+        library_box.Add(self.open_btn, 0, wx.ALL, d(4))
+        self.library_btn = wx.Button(library, label="Library Manager")
+        self.library_btn.SetMinSize(wx.Size(-1, d(34)))
+        self.library_btn.Bind(wx.EVT_BUTTON, self._on_library_manager)
+        library_box.Add(self.library_btn, 0, wx.ALL, d(4))
+        actions.Add(part_box, 0, wx.RIGHT, d(8))
+        actions.Add(library_box, 0)
         actions.AddStretchSpacer(1)
 
         self.clear_btn = wx.Button(body, label="Clear log")
-        self.clear_btn.SetMinSize(wx.Size(-1, d(38)))
+        self.clear_btn.SetMinSize(wx.Size(-1, d(34)))
         self.clear_btn.SetToolTip("Clear the activity log.")
         self.clear_btn.Bind(wx.EVT_BUTTON, self._on_clear_log)
-        actions.Add(self.clear_btn, 0, wx.ALIGN_CENTER_VERTICAL)
+        actions.Add(self.clear_btn, 0, wx.ALIGN_BOTTOM | wx.BOTTOM, d(5))
 
         self.close_btn = wx.Button(body, wx.ID_CLOSE, "Close")
-        self.close_btn.SetMinSize(wx.Size(d(96), d(38)))
+        self.close_btn.SetMinSize(wx.Size(d(96), d(34)))
         self.close_btn.SetToolTip("Close this window (Esc).")
         self.close_btn.Bind(wx.EVT_BUTTON, self._on_close_button)
-        actions.Add(self.close_btn, 0, wx.LEFT | wx.ALIGN_CENTER_VERTICAL, d(8))
+        actions.Add(self.close_btn, 0, wx.LEFT | wx.ALIGN_BOTTOM | wx.BOTTOM, d(5))
         content.Add(actions, 0, wx.EXPAND | wx.TOP, d(12))
+
+    def _build_log(self, body: wx.Panel, content: wx.BoxSizer) -> None:
+        d = self.FromDIP
 
         self.gauge = wx.Gauge(body, range=100, style=wx.GA_HORIZONTAL | wx.GA_SMOOTH)
         self.gauge.SetMinSize(wx.Size(-1, d(10)))
@@ -438,6 +487,9 @@ class MainDialog(wx.Dialog):
         self.log.SetMinSize(wx.Size(-1, d(150)))
         self.log.SetToolTip("Download log. Right-click to copy text.")
         content.Add(self.log, 1, wx.EXPAND | wx.TOP, d(10))
+
+    def _build_status_row(self, body: wx.Panel, content: wx.BoxSizer) -> None:
+        d = self.FromDIP
 
         self.status_label = wx.StaticText(
             body, label="Ready", style=wx.ST_ELLIPSIZE_MIDDLE | wx.ST_NO_AUTORESIZE
@@ -456,19 +508,11 @@ class MainDialog(wx.Dialog):
         self.dark_cb.SetToolTip("Takes effect the next time you open LCSC.")
         self.dark_cb.Bind(wx.EVT_CHECKBOX, self._on_dark_changed)
         status_row.Add(self.dark_cb, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(10))
-        version_label = wx.StaticText(body, label=f"{kicad_caption}  |  v{PLUGIN_VERSION}")
+        version_label = wx.StaticText(body, label=f"{self._kicad_caption}  |  v{PLUGIN_VERSION}")
         version_label.SetFont(_font(9))
         version_label.SetForegroundColour(_colour(TEXT_MUTED))
         status_row.Add(version_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(10))
         content.Add(status_row, 0, wx.EXPAND | wx.TOP, d(8))
-
-        body_wrap = wx.BoxSizer(wx.VERTICAL)
-        body_wrap.Add(content, 1, wx.EXPAND | wx.ALL, d(14))
-        body.SetSizer(body_wrap)
-        root.Add(body, 1, wx.EXPAND)
-
-        self.SetSizer(root)
-        self.Layout()
 
     def _load_settings(self) -> None:
         settings = self.settings_store.load()
@@ -507,6 +551,26 @@ class MainDialog(wx.Dialog):
                     wx.MessageBox("Could not save settings.", "Settings", wx.OK | wx.ICON_WARNING, self)
         finally:
             self._settings_dialog = None
+            self._modal_open = False
+            dialog.Destroy()
+            if self._kicad_gone:
+                wx.CallAfter(self.Close)
+
+    def _on_library_manager(self, _event: wx.CommandEvent) -> None:
+        if self._busy:
+            return
+        folder, error = self._current_library_dir()
+        if folder is None or not folder.is_dir():
+            wx.MessageBox(error or "The destination library folder does not exist yet.",
+                          "Library Manager", wx.OK | wx.ICON_INFORMATION, self)
+            return
+        dialog = LibraryManagerDialog(self, folder, self.project_dir, self._current_settings())
+        self._modal_open = True
+        self._library_dialog = dialog
+        try:
+            dialog.ShowModal()
+        finally:
+            self._library_dialog = None
             self._modal_open = False
             dialog.Destroy()
             if self._kicad_gone:
@@ -640,6 +704,7 @@ class MainDialog(wx.Dialog):
         _enable(self.download_btn, not busy and self._ids_valid and error is None)
         _enable(self.preview_btn, not busy and self._ids_valid)
         _enable(self.open_btn, not busy and library_dir is not None and library_dir.is_dir())
+        _enable(self.library_btn, not busy and library_dir is not None and library_dir.is_dir())
         _enable(self.clear_btn, not busy)
         _enable(self.close_btn, not busy)
 
@@ -853,14 +918,20 @@ class MainDialog(wx.Dialog):
                         cancel_event=cancel_event,
                         process_callback=self._set_download_process,
                     )
+                    completed = list(outcome.created or {}) + list(outcome.skipped_ids or [])
                     try:
-                        completed = list(outcome.created or {}) + list(outcome.skipped_ids or [])
                         active = providers(self._current_supplier_settings)
                         enrich_symbols(outcome.symbol_lib, completed, active,
                                        self._post_log, cancel_event.is_set)
                     except Exception:
                         log_crash("Distributor lookup failed:\n" + traceback.format_exc())
                         self._post_log("Could not update distributor fields. CAD files were kept.", "warn")
+                    if outcome.created:
+                        try:
+                            record_downloads(library_dir, list(outcome.created))
+                        except (OSError, ValueError, IndexError):
+                            self._post_log("Could not save the Library Manager snapshot.", "warn")
+                    self._fetch_prices(library_dir, completed, cancel_event)
                 except DownloadPreflightError as exc:
                     outcome = DownloadOutcome(
                         ids=list(ids), library_dir=library_dir, returncode=1, error=str(exc)
@@ -898,6 +969,26 @@ class MainDialog(wx.Dialog):
         except Exception:
             log_crash("Could not deliver the download result:\n" + traceback.format_exc())
 
+    def _fetch_prices(self, library_dir: Path, ids: list[str], cancel_event: threading.Event) -> None:
+        settings = self._current_supplier_settings
+        if not ids:
+            return
+        try:
+            rows = [row for row in scan_library(library_dir) if row["id"] in set(ids)]
+            if not rows:
+                return
+            self._post_log("Getting prices...", "info")
+            state = read_state(library_dir)
+            try:
+                update_prices(rows, settings, state, cancel_event.is_set, lambda pid: None)
+            finally:
+                save_state(library_dir, state)
+            for pid in dict.fromkeys(row["id"] for row in rows):
+                self._post_log(price_line(pid, state.get("prices", {}).get(pid, {})), "info")
+        except Exception:
+            log_crash("Price lookup failed:\n" + traceback.format_exc())
+            self._post_log("Could not get prices. The downloaded files were kept.", "warn")
+
     def _set_download_process(self, process: subprocess.Popen[str] | None) -> None:
         self._download_process = process
         if process is not None and (self._closing or self._cancel_event.is_set()):
@@ -926,140 +1017,147 @@ class MainDialog(wx.Dialog):
         self._set_busy(False)
 
         if outcome.ok:
-            created = outcome.created or {}
-            skipped = outcome.skipped_ids or []
-            downloaded = outcome.ids or []
-
-            self._post_log("Results per part:", "info")
-            for pid in skipped:
-                self._post_log(
-                    f"  {pid}: already in the library - skipped, your version is kept.", "info"
-                )
-            for pid in downloaded:
-                if pid in created:
-                    sym = created[pid]
-                    self._post_log(f"  {pid}: downloaded" + (f"  ->  {sym}" if sym else ""), "ok")
-                else:
-                    self._post_log(
-                        f"  {pid}: NOT created - wrong LCSC number, or see errors above.", "error"
-                    )
-
-            missing = [pid for pid in downloaded if pid not in created]
-            if downloaded and not created:
-                self._post_log(
-                    "Download finished but I could not confirm individual parts from the "
-                    "tool output - please check the library folder.",
-                    "warn",
-                )
-            elif missing:
-                self._post_log(f"{len(missing)} of {len(downloaded)} part(s) were not created.", "warn")
-
-            summary = collect_output_summary(outcome.library_dir)
-            if summary:
-                self._post_log("Library files in the destination folder:", "info")
-                for label, path, count in summary:
-                    if count is None:
-                        self._post_log(f"  {label}: {path}", "info")
-                    else:
-                        unit = "file" if count == 1 else "files"
-                        self._post_log(f"  {label}: {path} ({count} {unit})", "info")
-            elif not skipped:
-                self._post_log(
-                    "easyeda2kicad reported success but no library files were found "
-                    "in the destination folder. Check the messages above.",
-                    "warn",
-                )
-
-            if created:
-                port_msgs, port_level = make_project_portable(
-                    outcome.library_dir,
-                    self.project_dir,
-                    project_relative_3d=bool(self.project_relative_cb.GetValue()),
-                )
-                for m in port_msgs:
-                    self._post_log(m, port_level)
-                if port_level == "info":
-                    self._post_log(
-                        "If KiCad does not show the 'easyeda' library yet, restart KiCad "
-                        "(or reopen the project) to load the library tables.",
-                        "debug",
-                    )
-
-            if not downloaded and skipped:
-                self._set_status(
-                    f"All {len(skipped)} part(s) already in the library - nothing was downloaded.",
-                    "ok",
-                )
-            elif missing:
-                self._set_status(
-                    f"Finished with warnings: {len(missing)} of {len(downloaded)} part(s) failed.",
-                    "warn",
-                )
-            else:
-                self._set_status(
-                    f"Done - {len(created)} part(s) downloaded to {outcome.library_dir}", "ok"
-                )
+            self._report_success(outcome)
         else:
-            if outcome.error:
-                self._post_log(f"Download failed: {outcome.error}", "error")
-            elif outcome.returncode != 0:
-                self._post_log(
-                    f"easyeda2kicad finished with exit code {outcome.returncode}. "
-                    "Check the messages above.",
-                    "error",
-                )
-            else:
-                self._post_log("Download finished with errors. Check the messages above.", "error")
-
-            created = outcome.created or {}
-            skipped = outcome.skipped_ids or []
-            attempted = outcome.ids or []
-            failed = [pid for pid in attempted if pid not in created]
-
-            if skipped or attempted:
-                self._post_log("Results per part:", "info")
-                for pid in skipped:
-                    self._post_log(f"  {pid}: already in the library - skipped.", "info")
-                for pid in attempted:
-                    if pid in created:
-                        name = created[pid]
-                        suffix = f"  ->  {name}" if name else ""
-                        self._post_log(f"  {pid}: downloaded{suffix}", "ok")
-                    else:
-                        self._post_log(f"  {pid}: failed or not confirmed; see output above.", "error")
-
-            if created:
-                port_msgs, port_level = make_project_portable(
-                    outcome.library_dir,
-                    self.project_dir,
-                    project_relative_3d=bool(self.project_relative_cb.GetValue()),
-                )
-                for message in port_msgs:
-                    self._post_log(message, port_level)
-
-            if failed:
-                if created:
-                    self._set_status(
-                        f"Finished with warnings: {len(created)} downloaded, "
-                        f"{len(failed)} failed or unconfirmed.",
-                        "warn",
-                    )
-                else:
-                    self._set_status(
-                        f"Download failed for {len(failed)} part(s). See the activity log.",
-                        "error",
-                    )
-            elif created:
-                self._set_status(
-                    f"Finished with warnings: {len(created)} part(s) downloaded.", "warn"
-                )
-            else:
-                self._set_status("Download failed - see the activity log for details.", "error")
+            self._report_failure(outcome)
 
         self._save_settings()
         self._refresh_ui()
         if self._kicad_gone:
             self.Close()
+
+    def _report_success(self, outcome: DownloadOutcome) -> None:
+        created = outcome.created or {}
+        skipped = outcome.skipped_ids or []
+        downloaded = outcome.ids or []
+
+        self._post_log("Results per part:", "info")
+        for pid in skipped:
+            self._post_log(
+                f"  {pid}: already in the library - skipped, your version is kept.", "info"
+            )
+        for pid in downloaded:
+            if pid in created:
+                sym = created[pid]
+                self._post_log(f"  {pid}: downloaded" + (f"  ->  {sym}" if sym else ""), "ok")
+            else:
+                self._post_log(
+                    f"  {pid}: NOT created - wrong LCSC number, or see errors above.", "error"
+                )
+
+        missing = [pid for pid in downloaded if pid not in created]
+        if downloaded and not created:
+            self._post_log(
+                "Download finished but I could not confirm individual parts from the "
+                "tool output - please check the library folder.",
+                "warn",
+            )
+        elif missing:
+            self._post_log(f"{len(missing)} of {len(downloaded)} part(s) were not created.", "warn")
+
+        self._log_library_files(outcome.library_dir, skipped)
+
+        if created:
+            level = self._make_portable(outcome.library_dir)
+            if level == "info":
+                self._post_log(
+                    "If KiCad does not show the 'easyeda' library yet, restart KiCad "
+                    "(or reopen the project) to load the library tables.",
+                    "debug",
+                )
+
+        if not downloaded and skipped:
+            self._set_status(
+                f"All {len(skipped)} part(s) already in the library - nothing was downloaded.",
+                "ok",
+            )
+        elif missing:
+            self._set_status(
+                f"Finished with warnings: {len(missing)} of {len(downloaded)} part(s) failed.",
+                "warn",
+            )
+        else:
+            self._set_status(
+                f"Done - {len(created)} part(s) downloaded to {outcome.library_dir}", "ok"
+            )
+
+    def _report_failure(self, outcome: DownloadOutcome) -> None:
+        if outcome.error:
+            self._post_log(f"Download failed: {outcome.error}", "error")
+        elif outcome.returncode != 0:
+            self._post_log(
+                f"easyeda2kicad finished with exit code {outcome.returncode}. "
+                "Check the messages above.",
+                "error",
+            )
+        else:
+            self._post_log("Download finished with errors. Check the messages above.", "error")
+
+        created = outcome.created or {}
+        skipped = outcome.skipped_ids or []
+        attempted = outcome.ids or []
+        failed = [pid for pid in attempted if pid not in created]
+
+        if skipped or attempted:
+            self._post_log("Results per part:", "info")
+            for pid in skipped:
+                self._post_log(f"  {pid}: already in the library - skipped.", "info")
+            for pid in attempted:
+                if pid in created:
+                    name = created[pid]
+                    suffix = f"  ->  {name}" if name else ""
+                    self._post_log(f"  {pid}: downloaded{suffix}", "ok")
+                else:
+                    self._post_log(f"  {pid}: failed or not confirmed; see output above.", "error")
+
+        if created:
+            self._make_portable(outcome.library_dir)
+
+        if failed:
+            if created:
+                self._set_status(
+                    f"Finished with warnings: {len(created)} downloaded, "
+                    f"{len(failed)} failed or unconfirmed.",
+                    "warn",
+                )
+            else:
+                self._set_status(
+                    f"Download failed for {len(failed)} part(s). See the activity log.",
+                    "error",
+                )
+        elif created:
+            self._set_status(
+                f"Finished with warnings: {len(created)} part(s) downloaded.", "warn"
+            )
+        else:
+            self._set_status("Download failed - see the activity log for details.", "error")
+
+    def _log_library_files(self, library_dir: Path, skipped: list[str]) -> None:
+        summary = collect_output_summary(library_dir)
+        if summary:
+            self._post_log("Library files in the destination folder:", "info")
+            for label, path, count in summary:
+                if count is None:
+                    self._post_log(f"  {label}: {path}", "info")
+                else:
+                    unit = "file" if count == 1 else "files"
+                    self._post_log(f"  {label}: {path} ({count} {unit})", "info")
+        elif not skipped:
+            self._post_log(
+                "easyeda2kicad reported success but no library files were found "
+                "in the destination folder. Check the messages above.",
+                "warn",
+            )
+
+    def _make_portable(self, library_dir: Path) -> str:
+        messages, level = make_project_portable(
+            library_dir,
+            self.project_dir,
+            project_relative_3d=bool(self.project_relative_cb.GetValue()),
+        )
+        for message in messages:
+            self._post_log(message, level)
+        return level
 
     def _on_preview(self, event: wx.CommandEvent | None = None) -> None:
         if self._busy:

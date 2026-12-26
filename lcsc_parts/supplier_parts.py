@@ -10,11 +10,19 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import rate_limit
+
 from .project_libs import _parse, _q, _tokenize
 
 
 class SupplierError(RuntimeError):
     pass
+
+
+class LimitError(Exception):
+    def __init__(self, wait: float, daily: bool = False):
+        super().__init__("rate limit")
+        self.wait, self.daily = wait, daily
 
 
 def _error_detail(exc) -> str:
@@ -30,13 +38,15 @@ def _error_detail(exc) -> str:
     return ""
 
 
-def _request(url, *, data=None, headers=None):
+def _send(url, *, data=None, headers=None):
     headers = {"Accept": "application/json", "User-Agent": "lcsc-for-kicad", **(headers or {})}
     request = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
+        if exc.code in (429, 430):
+            raise LimitError(rate_limit.retry_after(exc.headers), daily=exc.code == 430) from None
         raise SupplierError(f"HTTP {exc.code}{_error_detail(exc)}") from None
     except (OSError, ValueError, http.client.HTTPException):
         raise SupplierError("Request failed") from None
@@ -46,6 +56,20 @@ _SUFFIXES = {"inc", "corp", "corporation", "co", "ltd", "tech", "technology", "t
              "electronics", "semiconductor", "semiconductors"}
 _ALIASES = {"ti": "texasinstruments", "st": "stmicroelectronics", "adi": "analogdevices",
             "onsemi": "on"}
+
+
+def _request(url, data=None, headers=None):
+    host = rate_limit.host_of(url)
+    for attempt in (1, 2):
+        if not rate_limit.wait_turn(host):
+            raise SupplierError("Request limit reached, try again later")
+        try:
+            return _send(url, data=data, headers=headers)
+        except LimitError as exc:
+            if exc.daily or exc.wait > rate_limit.MAX_RETRY_WAIT or attempt == 2:
+                rate_limit.block(host, max(exc.wait, 3600 if exc.daily else exc.wait))
+                raise SupplierError("Request limit reached, try again later") from None
+            time.sleep(exc.wait)
 
 
 def _brands(name) -> set[str]:
@@ -97,7 +121,7 @@ class DigiKeyClient:
         self.token = ""
         self.expires = 0.0
 
-    def number(self, mpn: str, manufacturer: str) -> str:
+    def headers(self) -> dict:
         if not self.token or time.monotonic() >= self.expires:
             body = urllib.parse.urlencode({"client_id": self.client_id, "client_secret": self.secret,
                                            "grant_type": "client_credentials"}).encode("utf-8")
@@ -110,13 +134,16 @@ class DigiKeyClient:
             if not self.token:
                 raise SupplierError("DigiKey did not return a token")
             self.expires = time.monotonic() + max(1, int(result.get("expires_in", 600)) - 30)
-        body = json.dumps({"Keywords": mpn, "Limit": 50}).encode("utf-8")
-        result = _request("https://api.digikey.com/products/v4/search/keyword", data=body, headers={
+        return {
             "Content-Type": "application/json",
             "Authorization": "Bearer " + self.token, "X-DIGIKEY-Client-Id": self.client_id,
             "X-DIGIKEY-Locale-Site": "US", "X-DIGIKEY-Locale-Language": "en",
             "X-DIGIKEY-Locale-Currency": "USD",
-        })
+        }
+
+    def number(self, mpn: str, manufacturer: str) -> str:
+        body = json.dumps({"Keywords": mpn, "Limit": 50}).encode("utf-8")
+        result = _request("https://api.digikey.com/products/v4/search/keyword", data=body, headers=self.headers())
         if not isinstance(result, dict):
             raise SupplierError("Unexpected response")
         products = (result.get("ExactMatches") or []) + (result.get("Products") or [])

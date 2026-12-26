@@ -422,30 +422,8 @@ def _restore_symbol_lib(path: Path, backup: bytes | None) -> None:
         _log.warning("Could not restore the symbol library (%s): %s", path, exc)
 
 
-def run_download(
-    ids: list[str],
-    library_dir: Path | str,
-    *,
-    project_dir: Path | str | None = None,
-    project_relative: bool = False,
-    overwrite: bool = False,
-    cancel_event: threading.Event | None = None,
-    process_callback: Callable[[subprocess.Popen[str] | None], None] | None = None,
-) -> DownloadOutcome:
-    normalised: list[str] = []
-    for raw_id in ids:
-        value = str(raw_id).strip().upper()
-        if value and value not in normalised:
-            normalised.append(value)
-    if not normalised:
-        raise DownloadPreflightError("No LCSC IDs were given.")
-    bad = [value for value in normalised if not _LCSC_TOKEN_RE.fullmatch(value)]
-    if bad:
-        raise DownloadPreflightError(f"Invalid LCSC ID(s): {', '.join(bad)}")
-
-    library_dir = Path(library_dir).expanduser().resolve()
+def _check_destination(library_dir: Path, project_dir, project_relative: bool) -> Path | None:
     lib_base = library_dir / LIBRARY_BASENAME
-
     if lib_base.is_dir():
         raise DownloadPreflightError(
             f"A folder named '{LIBRARY_BASENAME}' already exists at {lib_base}. "
@@ -478,6 +456,115 @@ def run_download(
         except ValueError as exc:
             raise DownloadPreflightError(str(exc)) from exc
 
+    return project_root
+
+
+def _stop_process(process: subprocess.Popen[str]) -> None:
+    try:
+        process.terminate()
+        process.wait(timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            process.kill()
+            process.wait()
+        except OSError:
+            pass
+
+
+def _run_converter(args, project_root, symbol_lib: Path, process_callback) -> tuple[int, list[str]]:
+    process: subprocess.Popen[str] | None = None
+    captured: list[str] = []
+    backup = symbol_lib.read_bytes() if symbol_lib.is_file() else None
+    try:
+        process = subprocess.Popen(
+            [sys.executable, "-u", "-m", "easyeda2kicad", *args],
+            cwd=project_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+        if process_callback is not None:
+            process_callback(process)
+        assert process.stdout is not None
+        for line in process.stdout:
+            captured.append(line.rstrip("\r\n"))
+            sys.stdout.write(line)
+        return process.wait(), captured
+    except Exception:
+        if process is not None:
+            if process.poll() is None:
+                _stop_process(process)
+            _restore_symbol_lib(symbol_lib, backup)
+        raise
+    finally:
+        if process is not None and process.stdout is not None:
+            process.stdout.close()
+        if process_callback is not None:
+            process_callback(None)
+
+
+class ConversionError(Exception):
+    pass
+
+
+def _normalise_ids(ids: list[str]) -> list[str]:
+    normalised: list[str] = []
+    for raw_id in ids:
+        value = str(raw_id).strip().upper()
+        if value and value not in normalised:
+            normalised.append(value)
+    if not normalised:
+        raise DownloadPreflightError("No LCSC IDs were given.")
+    bad = [value for value in normalised if not _LCSC_TOKEN_RE.fullmatch(value)]
+    if bad:
+        raise DownloadPreflightError(f"Invalid LCSC ID(s): {', '.join(bad)}")
+
+    return normalised
+
+
+def _download_part(pid: str, library_dir: Path, project_root, project_relative: bool,
+                   overwrite: bool, process_callback) -> tuple[str | None, int]:
+    symbol_lib = library_dir / f"{LIBRARY_BASENAME}.kicad_sym"
+    backup = symbol_lib.read_bytes() if symbol_lib.is_file() else None
+    args = build_easyeda_args(
+        [pid], library_dir / LIBRARY_BASENAME,
+        project_relative=project_relative, overwrite=overwrite,
+    )
+    try:
+        code, captured = _run_converter(args, project_root, symbol_lib, process_callback)
+    except Exception as exc:
+        raise ConversionError(str(exc)) from exc
+
+    part = extract_created_parts(captured)
+    if pid in part:
+        if any(_FOOTPRINT_EXISTS_RE.search(line) for line in captured):
+            _log.info("%s: the existing footprint with the same name is reused.", pid)
+            return part[pid], 0
+        return part[pid], code
+    _restore_symbol_lib(symbol_lib, backup)
+    return None, code or 1
+
+
+def run_download(
+    ids: list[str],
+    library_dir: Path | str,
+    *,
+    project_dir: Path | str | None = None,
+    project_relative: bool = False,
+    overwrite: bool = False,
+    cancel_event: threading.Event | None = None,
+    process_callback: Callable[[subprocess.Popen[str] | None], None] | None = None,
+) -> DownloadOutcome:
+    normalised = _normalise_ids(ids)
+
+    library_dir = Path(library_dir).expanduser().resolve()
+    project_root = _check_destination(library_dir, project_dir, project_relative)
+
     index = _adopt_existing_parts(library_dir)
     skipped: list[str] = []
     to_download: list[str] = []
@@ -501,55 +588,15 @@ def run_download(
     def cancelled() -> bool:
         return cancel_event is not None and cancel_event.is_set()
 
-    symbol_lib = library_dir / f"{LIBRARY_BASENAME}.kicad_sym"
     created: dict[str, str] = {}
     returncode = 0
     for pid in to_download:
         if cancelled():
             break
-        args = build_easyeda_args(
-            [pid], lib_base, project_relative=project_relative, overwrite=overwrite
-        )
-        process: subprocess.Popen[str] | None = None
-        captured: list[str] = []
-        backup: bytes | None = None
-        started = False
         try:
-            backup = symbol_lib.read_bytes() if symbol_lib.is_file() else None
-            process = subprocess.Popen(
-                [sys.executable, "-u", "-m", "easyeda2kicad", *args],
-                cwd=project_root,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-            )
-            started = True
-            if process_callback is not None:
-                process_callback(process)
-
-            assert process.stdout is not None
-            for line in process.stdout:
-                captured.append(line.rstrip("\r\n"))
-                sys.stdout.write(line)
-            code = process.wait()
-        except Exception as exc:
-            if process is not None and process.poll() is None:
-                try:
-                    process.terminate()
-                    process.wait(timeout=2)
-                except (OSError, subprocess.TimeoutExpired):
-                    try:
-                        process.kill()
-                        process.wait()
-                    except OSError:
-                        pass
-            if started:
-                _restore_symbol_lib(symbol_lib, backup)
+            name, code = _download_part(pid, library_dir, project_root, project_relative,
+                                        overwrite, process_callback)
+        except ConversionError as exc:
             return DownloadOutcome(
                 ids=to_download,
                 library_dir=library_dir,
@@ -559,22 +606,9 @@ def run_download(
                 skipped_ids=skipped,
                 created=created,
             )
-        finally:
-            if process is not None and process.stdout is not None:
-                process.stdout.close()
-            if process_callback is not None:
-                process_callback(None)
-
-        part = extract_created_parts(captured)
-        if pid in part:
-            created[pid] = part[pid]
-            if any(_FOOTPRINT_EXISTS_RE.search(line) for line in captured):
-                _log.info("%s: the existing footprint with the same name is reused.", pid)
-            else:
-                returncode = returncode or code
-        else:
-            _restore_symbol_lib(symbol_lib, backup)
-            returncode = returncode or code or 1
+        if name is not None:
+            created[pid] = name
+        returncode = returncode or code
 
     if created:
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")

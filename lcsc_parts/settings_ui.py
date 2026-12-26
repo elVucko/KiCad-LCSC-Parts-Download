@@ -26,22 +26,22 @@ def settings_bitmap(size: int, colour: str):
 
 class SupplierSettingsDialog(wx.Dialog):
     def __init__(self, parent, settings):
-        super().__init__(parent, title="Settings - distributor part numbers")
+        super().__init__(parent, title="Settings - distributor APIs")
         self._secrets = []
         self._controls = {}
         root = wx.BoxSizer(wx.VERTICAL)
-        root.Add(wx.StaticText(self, label="Ticked distributors are written to downloaded symbols."),
-                 0, wx.ALL, self.FromDIP(10))
-        self._add_provider(root, settings, "Mouser", "mouser_enabled",
+        book = wx.Notebook(self)
+        self._add_provider(book, settings, "Mouser", "mouser_enabled",
                            [("API key", "mouser_api_key", True)],
                            "https://www.mouser.com/api-search/")
-        self._add_provider(root, settings, "DigiKey", "digikey_enabled",
+        self._add_provider(book, settings, "DigiKey", "digikey_enabled",
                            [("Client ID", "digikey_client_id", False),
                             ("Client secret", "digikey_client_secret", True)],
                            "https://developer.digikey.com/")
-        self._add_provider(root, settings, "Farnell", "farnell_enabled",
+        self._add_provider(book, settings, "Farnell", "farnell_enabled",
                            [("API key", "farnell_api_key", True)],
                            "https://partner.element14.com/")
+        root.Add(book, 1, wx.EXPAND | wx.ALL, self.FromDIP(10))
 
         show = wx.CheckBox(self, label="Show keys")
         show.Bind(wx.EVT_CHECKBOX, lambda e: self._show_keys(e.IsChecked()))
@@ -60,11 +60,11 @@ class SupplierSettingsDialog(wx.Dialog):
         self.CentreOnParent()
         self.Bind(wx.EVT_BUTTON, self._on_ok, id=wx.ID_OK)
 
-    def _add_provider(self, root, settings, title, enabled, fields, url):
-        box = wx.StaticBoxSizer(wx.VERTICAL, self, title)
-        parent = box.GetStaticBox()
+    def _add_provider(self, book, settings, title, enabled, fields, url):
+        parent = wx.Panel(book)
+        box = wx.BoxSizer(wx.VERTICAL)
         gap = self.FromDIP(8)
-        check = wx.CheckBox(parent, label=f"Write {title} Part Number")
+        check = wx.CheckBox(parent, label=f"Use {title}: part numbers and prices")
         check.SetValue(getattr(settings, enabled))
         self._controls[enabled] = check
         box.Add(check, 0, wx.ALL, gap)
@@ -97,7 +97,8 @@ class SupplierSettingsDialog(wx.Dialog):
         row.Add(wx.adv.HyperlinkCtrl(parent, label="Get API key", url=url), 0,
                 wx.ALIGN_CENTER_VERTICAL)
         box.Add(row, 0, wx.EXPAND | wx.ALL, gap)
-        root.Add(box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
+        parent.SetSizer(box)
+        book.AddPage(parent, title)
 
     def _show_keys(self, show):
         for name, hidden, plain in self._secrets:

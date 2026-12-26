@@ -325,10 +325,21 @@ class PreviewDialog(wx.Dialog):
         self.Bind(wx.EVT_CLOSE, self._on_close)
 
     def _build_ui(self) -> None:
+        root = wx.BoxSizer(wx.VERTICAL)
+        self._build_header(root)
+        body = wx.Panel(self)
+        body_sizer = wx.BoxSizer(wx.VERTICAL)
+        self._build_details(body, body_sizer)
+        self._build_pages(body, body_sizer)
+        self._build_tools(body, body_sizer)
+        body.SetSizer(body_sizer)
+        root.Add(body, 1, wx.EXPAND)
+        self.SetSizer(root)
+        self.Layout()
+
+    def _build_header(self, root: wx.BoxSizer) -> None:
         d = self.FromDIP
         part = self.part
-        root = wx.BoxSizer(wx.VERTICAL)
-
         header = wx.Panel(self)
         header_sizer = wx.BoxSizer(wx.VERTICAL)
         title_text = f"{part.lcsc_id}  -  {part.symbol_name}"
@@ -357,9 +368,9 @@ class PreviewDialog(wx.Dialog):
         header.SetSizer(header_wrap)
         root.Add(header, 0, wx.EXPAND)
 
-
-        body = wx.Panel(self)
-        body_sizer = wx.BoxSizer(wx.VERTICAL)
+    def _build_details(self, body: wx.Panel, body_sizer: wx.BoxSizer) -> None:
+        d = self.FromDIP
+        part = self.part
         pad = d(12)
 
         meta_full = (
@@ -394,6 +405,9 @@ class PreviewDialog(wx.Dialog):
         else:
             self.warn_label = None
 
+    def _build_pages(self, body: wx.Panel, body_sizer: wx.BoxSizer) -> None:
+        part = self.part
+        pad = self.FromDIP(12)
         self.notebook = wx.Notebook(body)
         units = part.symbol_units or [("", part.symbol)]
         self._canvases = [
@@ -404,6 +418,10 @@ class PreviewDialog(wx.Dialog):
         self._canvases.append(self.footprint_canvas)
         self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._on_page_changed)
         body_sizer.Add(self.notebook, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, pad)
+
+    def _build_tools(self, body: wx.Panel, body_sizer: wx.BoxSizer) -> None:
+        d = self.FromDIP
+        pad = d(12)
 
         tools = wx.BoxSizer(wx.HORIZONTAL)
         self.fit_btn = wx.Button(body, label="Fit view")
@@ -433,11 +451,6 @@ class PreviewDialog(wx.Dialog):
         self.close_btn.Bind(wx.EVT_BUTTON, self._on_close_button)
         tools.Add(self.close_btn, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, d(8))
         body_sizer.Add(tools, 0, wx.EXPAND | wx.ALL, pad)
-
-        body.SetSizer(body_sizer)
-        root.Add(body, 1, wx.EXPAND)
-        self.SetSizer(root)
-        self.Layout()
 
     def _add_canvas_page(self, title: str, scene: Scene) -> PreviewCanvas:
         page = wx.Panel(self.notebook)

@@ -68,10 +68,12 @@ class KiCadMonitor:
         if process is None:
             log_crash("Monitor started: KiCad process not found, using API ping only.")
         else:
-            log_crash(f"Monitor started: watching KiCad process {process.pid} and the API.")
+            log_crash(f"Monitor started: watching KiCad process {process.pid}.")
         failures = 0
         while not self._stop.wait(self._interval):
-            if process is not None and process_exited(process):
+            if process is not None:
+                if not process_exited(process):
+                    continue
                 reason = "the KiCad process exited"
             else:
                 failures = 0 if is_alive(self._kicad) else failures + 1

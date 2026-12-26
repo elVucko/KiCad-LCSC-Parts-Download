@@ -19,6 +19,12 @@ Tested on Windows x64 and Linux Mint (KiCad 10). macOS has not been verified yet
 
 ## Features
 
+- **Library Manager** lists the parts in the selected library with their footprint and 3D model links, quantities, and totals. Double-click a row for price details.
+- After **Download**, prices per piece are shown in the log and in Library Manager. They are not written to symbols.
+- Requests are spaced to respect distributor limits, so updating many parts takes a few minutes. Most APIs also have a daily limit (often 1000 requests).
+- **Prices:** LCSC and JLCPCB need no keys; they are read from the public LCSC website and an undocumented JLCPCB address, so they may stop working when those sites change. Mouser, DigiKey, and Farnell (GBP) use your API keys.
+- **Delete** removes symbols after confirmation and keeps a ZIP backup in `.lcsc-manager-backups`.
+- **Compare** checks a symbol or footprint with the downloaded version. Manager data is stored in `lcsc_manager.json` beside the library.
 - Optionally add Mouser, DigiKey, and Farnell part numbers to downloaded symbols.
 - Shows whether an entered part is already in the selected library, not there yet, or incomplete.
 - Optional dark theme (applied the next time the plugin is opened).

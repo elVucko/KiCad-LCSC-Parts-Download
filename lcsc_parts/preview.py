@@ -1117,20 +1117,30 @@ def _remove_tree(path: Path) -> None:
             time.sleep(0.15 * (attempt + 1))
 
 
-def fetch_part_preview(
-    part_id: str,
-    *,
-    cancel_event: threading.Event | None = None,
-    process_callback: Callable[[subprocess.Popen[str] | None], None] | None = None,
-) -> PartPreview:
-    lcsc_id = str(part_id or "").strip().upper()
-    if not _LCSC_ID_RE.fullmatch(lcsc_id):
-        raise PreviewError(f"Invalid LCSC ID: {part_id}")
+def _stop_export(process: subprocess.Popen[str], process_callback) -> None:
     try:
-        temp_dir = Path(tempfile.mkdtemp(prefix="lcsc-preview-"))
-    except OSError as exc:
-        raise PreviewError(f"Could not create a temporary folder for the preview: {exc}") from exc
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+    except OSError:
+        pass
+    try:
+        if process.stdout is not None:
+            process.stdout.close()
+    except Exception:
+        pass
+    if process_callback is not None:
+        try:
+            process_callback(None)
+        except Exception:
+            pass
 
+
+def _run_export(lcsc_id: str, temp_dir: Path, cancel_event, process_callback) -> tuple[int, list[str]]:
     output_lines: list[str] = []
     process: subprocess.Popen[str] | None = None
     try:
@@ -1172,49 +1182,53 @@ def fetch_part_preview(
             returncode = process.wait()
         if process_callback is not None:
             process_callback(None)
-            process = None
-        if cancel_event is not None and cancel_event.is_set():
-            raise PreviewError("Preview cancelled.")
-        if returncode != 0 and not any(temp_dir.rglob("*.kicad_sym")):
-            detail = _extract_tool_error(output_lines)
-            raise PreviewError(
-                detail or f"easyeda2kicad could not fetch {lcsc_id} (exit code {returncode})."
-            )
-        symbol_files = sorted(temp_dir.rglob("*.kicad_sym"))
-        footprint_files = sorted(temp_dir.rglob("*.kicad_mod"))
-        if not symbol_files or not footprint_files:
-            detail = _extract_tool_error(output_lines)
-            if detail:
-                raise PreviewError(detail)
-            missing = "symbol and footprint" if not symbol_files and not footprint_files else (
-                "symbol" if not symbol_files else "footprint"
-            )
-            raise PreviewError(f"easyeda2kicad did not return a {missing} for {lcsc_id}.")
-        preview = load_preview_files(symbol_files[0], footprint_files[0], lcsc_id)
-        _log.debug(
-            "Preview fetched for %s: %s / %s", lcsc_id, preview.symbol_name, preview.footprint_name
-        )
-        return preview
+        return returncode, output_lines
     finally:
         if process is not None:
-            try:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
-            except OSError:
-                pass
-            try:
-                if process.stdout is not None:
-                    process.stdout.close()
-            except Exception:
-                pass
-            if process_callback is not None:
-                try:
-                    process_callback(None)
-                except Exception:
-                    pass
+            _stop_export(process, process_callback)
+
+
+def _load_export(lcsc_id: str, temp_dir: Path, returncode: int, output_lines: list[str]) -> PartPreview:
+    if returncode != 0 and not any(temp_dir.rglob("*.kicad_sym")):
+        detail = _extract_tool_error(output_lines)
+        raise PreviewError(
+            detail or f"easyeda2kicad could not fetch {lcsc_id} (exit code {returncode})."
+        )
+    symbol_files = sorted(temp_dir.rglob("*.kicad_sym"))
+    footprint_files = sorted(temp_dir.rglob("*.kicad_mod"))
+    if not symbol_files or not footprint_files:
+        detail = _extract_tool_error(output_lines)
+        if detail:
+            raise PreviewError(detail)
+        missing = "symbol and footprint" if not symbol_files and not footprint_files else (
+            "symbol" if not symbol_files else "footprint"
+        )
+        raise PreviewError(f"easyeda2kicad did not return a {missing} for {lcsc_id}.")
+    preview = load_preview_files(symbol_files[0], footprint_files[0], lcsc_id)
+    _log.debug(
+        "Preview fetched for %s: %s / %s", lcsc_id, preview.symbol_name, preview.footprint_name
+    )
+    return preview
+
+
+def fetch_part_preview(
+    part_id: str,
+    *,
+    cancel_event: threading.Event | None = None,
+    process_callback: Callable[[subprocess.Popen[str] | None], None] | None = None,
+) -> PartPreview:
+    lcsc_id = str(part_id or "").strip().upper()
+    if not _LCSC_ID_RE.fullmatch(lcsc_id):
+        raise PreviewError(f"Invalid LCSC ID: {part_id}")
+    try:
+        temp_dir = Path(tempfile.mkdtemp(prefix="lcsc-preview-"))
+    except OSError as exc:
+        raise PreviewError(f"Could not create a temporary folder for the preview: {exc}") from exc
+
+    try:
+        returncode, output_lines = _run_export(lcsc_id, temp_dir, cancel_event, process_callback)
+        if cancel_event is not None and cancel_event.is_set():
+            raise PreviewError("Preview cancelled.")
+        return _load_export(lcsc_id, temp_dir, returncode, output_lines)
+    finally:
         _remove_tree(temp_dir)
